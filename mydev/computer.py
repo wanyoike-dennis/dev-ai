@@ -139,7 +139,9 @@ class Computer:
                 pyautogui.press("home")
                 pyautogui.press("home")
                 pyautogui.hotkey("shift", "end")
-                pyautogui.press("backspace")
+                # Typing the requested indentation replaces any selected
+                # VS Code auto-indent. Never Backspace here: on an empty line
+                # with no auto-indent, that would merge it into the prior line.
 
         full_tabs = indentation // self.tab_size
         remaining_spaces = indentation % self.tab_size
