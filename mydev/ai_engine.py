@@ -727,6 +727,7 @@ Requirements:
         )
 
         received = False
+        completed = False
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 for raw_line in response:
@@ -737,6 +738,8 @@ Requirements:
                     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                         raise RuntimeError("Ollama returned an invalid streaming response.") from exc
 
+                    if not isinstance(packet, dict):
+                        raise RuntimeError("Ollama returned an invalid streaming packet.")
                     if packet.get("error"):
                         raise RuntimeError(f"Ollama streaming error: {packet['error']}")
 
@@ -748,6 +751,18 @@ Requirements:
                         received = True
                         yield fragment
 
+                    if packet.get("done") is True:
+                        completed = True
+                        if packet.get("done_reason") == "length":
+                            raise RuntimeError(
+                                f"Ollama stopped before completing {path}; "
+                                "the model reached its output limit."
+                            )
+
+            if not completed:
+                raise RuntimeError(
+                    f"Ollama's stream ended before completion for {path}."
+                )
             if not received:
                 raise RuntimeError(f"Ollama returned no source code for {path}.")
 
