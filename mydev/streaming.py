@@ -56,6 +56,141 @@ def strip_markdown_fences(fragments: Iterable[str]) -> Iterator[str]:
 
 
 
+_SOURCE_FIRST_LINE = re.compile(
+    r"^\s*(?:#|from\s|import\s|(?:async\s+)?def\s|class\s|@|"
+    r"if\s|for\s|while\s|try\s*:|with\s|return\s|raise\s|"
+    r"print\s*\(|[A-Za-z_]\w*\s*=|'''|\"\"\")"
+)
+
+
+def unwrap_serialized_source(fragments: Iterable[str]) -> Iterator[str]:
+    """Unwrap a model response that serialized an entire source file as one string.
+
+    The decision is made from the first encoded source line, so normal source
+    generation remains incremental. JSON escaping is decoded only after that
+    line looks like actual source code; ordinary Python string literals pass
+    through untouched.
+    """
+    buffered = ""
+    quote = None
+    decided = False
+    wrapped = False
+
+    for fragment in fragments:
+        if not isinstance(fragment, str):
+            raise TypeError("Stream fragments must be strings.")
+        if not fragment:
+            continue
+
+        if decided and not wrapped:
+            yield fragment
+            continue
+
+        if not decided:
+            for position, character in enumerate(fragment):
+                if quote is None:
+                    if character.isspace() and not buffered:
+                        buffered += character
+                        continue
+                    if character in {"'", '"'} and not buffered:
+                        quote = character
+                        buffered += character
+                        continue
+                    buffered += fragment[position:]
+                    decided = True
+                    break
+
+                buffered += character
+                if character != "n":
+                    continue
+
+                slash_end = len(buffered) - 1
+                slash_start = slash_end
+                while slash_start > 0 and buffered[slash_start - 1] == "\\":
+                    slash_start -= 1
+                slash_count = slash_end - slash_start
+                if slash_count == 0 or slash_count % 2 == 0:
+                    continue
+
+                first_line = buffered[1:slash_start]
+                first_line += "\\" * (slash_count // 2)
+                if _SOURCE_FIRST_LINE.match(first_line):
+                    yield first_line + "\n"
+                    buffered = ""
+                    decided = True
+                    wrapped = True
+                    break
+
+                yield buffered
+                buffered = ""
+                decided = True
+                break
+
+            if not decided:
+                continue
+
+            if not wrapped:
+                if buffered:
+                    yield buffered
+                continue
+
+            remainder = fragment[position + 1:]
+            fragment = remainder
+
+        if not wrapped:
+            continue
+
+        output = []
+        slash_count = 0
+        closed = False
+        for character in fragment:
+            if closed:
+                if not character.isspace():
+                    output.append(character)
+                continue
+
+            if character == "\\":
+                slash_count += 1
+                continue
+
+            if slash_count:
+                output.extend("\\" * (slash_count // 2))
+                if slash_count % 2:
+                    escapes = {
+                        "n": "\n",
+                        "r": "\r",
+                        "t": "\t",
+                        "b": "\b",
+                        "f": "\f",
+                        "/": "/",
+                        quote: quote,
+                        "\\": "\\",
+                    }
+                    output.append(escapes.get(character, "\\" + character))
+                elif character == quote:
+                    closed = True
+                else:
+                    output.append(character)
+                slash_count = 0
+                continue
+
+            if character == quote:
+                closed = True
+            else:
+                output.append(character)
+
+        if slash_count:
+            output.extend("\\" * slash_count)
+        if output:
+            yield "".join(output)
+
+    if not decided:
+        if buffered:
+            yield buffered
+    elif not wrapped and buffered:
+        yield buffered
+
+
 def normalize_escaped_newlines(fragments: Iterable[str]) -> Iterator[str]:
     """Convert escaped line separators outside Python strings into real newlines.
 
