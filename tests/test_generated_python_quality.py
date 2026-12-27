@@ -46,5 +46,11 @@ def calculate(left, right, operation):
         )
 
 
+
+    def test_rejects_python_source_serialized_as_a_string_literal(self):
+        source = '"def add(a, b):\\n    return a + b"'
+        with self.assertRaisesRegex(ValueError, "serialized as a string"):
+            AIEngine._validate_generated_content("calculator.py", source)
+
 if __name__ == "__main__":
     unittest.main()
