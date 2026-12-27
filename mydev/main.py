@@ -225,7 +225,7 @@ def run_checks(terminal, selected_checks=None):
     return results
 
 
-def repair_failed_check(ai, inspector, file_manager, failed_check, attempt, original_instruction, protected_paths):
+def repair_failed_check(ai, inspector, file_manager, computer, failed_check, attempt, original_instruction, protected_paths):
     print("\nMyDev AI is analysing the verification failure...")
     repair_instruction = f"""
 The project has a failed automated verification.
@@ -265,11 +265,14 @@ IMPORTANT:
   configuration, or environment issue that cannot safely be fixed
   through source files, explain this in the summary and return no changes.
 """
-    project_context = inspector.get_relevant_context(
+    return stream_and_apply_plan(
+        ai,
+        inspector,
+        file_manager,
+        computer,
         repair_instruction,
-        refresh_index=True,
+        protected_paths,
     )
-    return ai.propose_changes(repair_instruction, project_context)
 
 
 def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, protected_paths):
@@ -469,23 +472,14 @@ def run_development_agent(ai, inspector, file_manager, terminal, computer, instr
             print(f"AUTOMATED REPAIR ATTEMPT {attempt}")
             print("=" * 60)
             try:
-                repair_proposal = repair_failed_check(
-                    ai, inspector, file_manager, failed_check, attempt,
+                repair_application = repair_failed_check(
+                    ai, inspector, file_manager, computer, failed_check, attempt,
                     instruction, protected_paths
                 )
             except (ValueError, RuntimeError, OSError) as exc:
                 print(f"AI repair could not be generated: {exc}")
                 break
 
-            print("\nREPAIR PLAN")
-            print("-" * 60)
-            print(repair_proposal["summary"])
-            print("-" * 60)
-            if not repair_proposal["changes"]:
-                print("The AI could not propose a safe source-code repair.")
-                break
-
-            repair_application = apply_proposal(repair_proposal, file_manager, protected_paths)
             if repair_application["applied"] == 0:
                 print("No repair changes were applied.")
                 break
