@@ -11,6 +11,7 @@ with patch.dict(
     },
 ):
     from mydev.computer import Computer
+from mydev.streaming import normalize_escaped_newlines, strip_markdown_fences, unwrap_serialized_source
 
 
 class TestComputerStreaming(unittest.TestCase):
@@ -54,6 +55,39 @@ class TestComputerStreaming(unittest.TestCase):
     def test_rejects_non_text_fragments(self):
         with self.assertRaises(ValueError):
             self.computer.type_code_stream([b"not text"])
+
+
+    def test_complete_model_stream_pipeline_types_real_line_breaks(self):
+        slash = chr(92)
+        model_fragments = [
+            '"def add(a, b):' + slash,
+            'n    return a + b' + slash + 'n"',
+        ]
+        prepared = strip_markdown_fences(
+            unwrap_serialized_source(
+                normalize_escaped_newlines(model_fragments)
+            )
+        )
+        self.computer.type_code_stream(prepared)
+
+        typed = "".join(
+            call.args[0]
+            for call in self.computer.type_character.call_args_list
+        )
+        self.assertEqual(typed, "def add(a, b):    return a + b")
+        self.assertEqual(
+            [call.args[0] for call in self.computer.press.call_args_list],
+            ["enter"],
+        )
+
+    def test_normal_source_starting_with_docstring_stays_incremental(self):
+        source = ['"Module documentation"\\n', "def run():\\n", "    pass"]
+        prepared = unwrap_serialized_source(source)
+        self.computer.type_code_stream(prepared)
+        self.assertEqual(
+            [call.args[0] for call in self.computer.press.call_args_list],
+            ["enter", "enter"],
+        )
 
 
 if __name__ == "__main__":
