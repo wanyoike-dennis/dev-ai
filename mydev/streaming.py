@@ -55,6 +55,7 @@ def strip_markdown_fences(fragments: Iterable[str]) -> Iterator[str]:
         yield tail
 
 
+
 def normalize_escaped_newlines(fragments: Iterable[str]) -> Iterator[str]:
     """Convert escaped line separators outside Python strings into real newlines.
 
@@ -89,7 +90,7 @@ def normalize_escaped_newlines(fragments: Iterable[str]) -> Iterator[str]:
                     position += 1
                     continue
 
-                if character == "\\\\":
+                if character == "\\":
                     if position + 1 >= len(buffer):
                         break
                     output.append(character)
@@ -121,17 +122,17 @@ def normalize_escaped_newlines(fragments: Iterable[str]) -> Iterator[str]:
                 continue
 
             if in_comment:
-                if character == "\\\\":
+                if character == "\\":
                     if position + 1 >= len(buffer):
                         break
                     if buffer[position + 1] == "n":
-                        output.append("\\n")
+                        output.append("\n")
                         position += 2
                         in_comment = False
                         continue
                 output.append(character)
                 position += 1
-                if character in "\\r\\n":
+                if character in "\r\n":
                     in_comment = False
                 continue
 
@@ -141,11 +142,11 @@ def normalize_escaped_newlines(fragments: Iterable[str]) -> Iterator[str]:
                 position += 1
                 continue
 
-            if character == "\\\\":
+            if character == "\\":
                 if position + 1 >= len(buffer):
                     break
                 if buffer[position + 1] == "n":
-                    output.append("\\n")
+                    output.append("\n")
                     position += 2
                 else:
                     output.append(character)
