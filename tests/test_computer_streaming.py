@@ -81,7 +81,7 @@ class TestComputerStreaming(unittest.TestCase):
         )
 
     def test_normal_source_starting_with_docstring_stays_incremental(self):
-        source = ['"Module documentation"\\n', "def run():\\n", "    pass"]
+        source = ['"Module documentation"\n', "def run():\n", "    pass"]
         prepared = unwrap_serialized_source(source)
         self.computer.type_code_stream(prepared)
         self.assertEqual(
