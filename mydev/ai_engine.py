@@ -252,10 +252,10 @@ class AIEngine:
                 if (
                     "\n" in serialized
                     and re.match(
-                        r"^\\s*(?:#|from\\s|import\\s|"
-                        r"(?:async\\s+)?def\\s|class\\s|@|"
-                        r"if\\s|for\\s|while\\s|print\\s*\\(|"
-                        r"[A-Za-z_]\\w*\\s*=)",
+                        r"^\s*(?:#|from\s|import\s|"
+                        r"(?:async\s+)?def\s|class\s|@|"
+                        r"if\s|for\s|while\s|print\s*\(|"
+                        r"[A-Za-z_]\w*\s*=)",
                         serialized,
                     )
                 ):
