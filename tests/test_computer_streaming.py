@@ -52,7 +52,8 @@ class TestComputerStreaming(unittest.TestCase):
         with patch("mydev.computer.pyautogui.press") as press, patch(
             "mydev.computer.pyautogui.hotkey"
         ) as hotkey:
-            self.computer.set_line_indentation(
+            Computer.set_line_indentation(
+                self.computer,
                 "    return value",
                 1,
                 "    if ready:",
