@@ -44,25 +44,24 @@ class TestMarkdownFenceStreaming(unittest.TestCase):
 
 
     def test_converts_escaped_line_breaks_incrementally(self):
-        fragments = [
-            "def add(a, b):\\",
-            "n    return a + b\\",
-            "n",
-        ]
+        slash = chr(92)
+        fragments = ["def add(a, b):" + slash, "n    return a + b" + slash, "n"]
         self.assertEqual(
             "".join(normalize_escaped_newlines(fragments)),
             "def add(a, b):\n    return a + b\n",
         )
 
     def test_preserves_escaped_newlines_inside_python_strings(self):
-        source = 'message = "first\\\\nsecond"\\ndoc = \'\'\'first\\\\nsecond\'\'\'\\n'
+        slash = chr(92)
+        source = ('message = "first' + slash + 'nsecond"\n'
+                  + "doc = '''first" + slash + "nsecond'''\n")
         self.assertEqual(
             "".join(normalize_escaped_newlines([source])),
             source,
         )
 
     def test_converts_escaped_line_breaks_in_comments(self):
-        source = "# generated comment\\\\nprint('ready')"
+        source = "# generated comment" + chr(92) + "nprint('ready')"
         self.assertEqual(
             "".join(normalize_escaped_newlines([source])),
             "# generated comment\nprint('ready')",
@@ -70,7 +69,8 @@ class TestMarkdownFenceStreaming(unittest.TestCase):
 
     def test_normalizes_escaped_newlines_before_markdown_fence_removal(self):
         fence = chr(96) * 3
-        source = fence + "python\\\\nprint('ready')\\\\n" + fence
+        slash = chr(92)
+        source = fence + "python" + slash + "nprint('ready')" + slash + "n" + fence
         normalized = normalize_escaped_newlines([source])
         self.assertEqual(
             "".join(strip_markdown_fences(normalized)),
