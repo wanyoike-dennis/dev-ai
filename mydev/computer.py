@@ -168,6 +168,108 @@ class Computer:
 
         print("Typing completed. File saved.")
 
+    def prepare_file_for_stream(self, relative_path, exists):
+        """Open the intended VS Code file (or a new editor) before live typing."""
+        if not self.focus_vscode():
+            raise RuntimeError("VS Code could not be focused.")
+
+        if exists:
+            pyautogui.hotkey("ctrl", "p")
+            time.sleep(0.4)
+            pyautogui.write(str(relative_path).replace("\\\\", "/"), interval=0.02)
+            pyautogui.press("enter")
+            time.sleep(1.2)
+        else:
+            pyautogui.hotkey("ctrl", "n")
+            time.sleep(0.8)
+
+        # The caller has already obtained explicit approval to replace/create
+        # this file. The existing file on disk is not saved over until validation.
+        pyautogui.hotkey("ctrl", "a")
+        pyautogui.press("backspace")
+        time.sleep(0.2)
+
+    def _type_stream_line(self, line, line_index, previous_line):
+        content = self.set_line_indentation(
+            line,
+            line_index,
+            previous_line,
+        )
+        for character in content:
+            self.type_character(character)
+        pyautogui.press("enter")
+        self.pause(self.min_line_delay, self.max_line_delay)
+
+    def type_code_stream(self, chunks):
+        """Type streamed source fragments while retaining the configured delays."""
+        pending = ""
+        previous_line = ""
+        line_index = 0
+        received = False
+
+        for chunk in chunks:
+            if not isinstance(chunk, str):
+                raise ValueError("A streamed code fragment must be text.")
+            if not chunk:
+                continue
+            received = True
+            pending += chunk
+
+            while True:
+                newline_positions = [
+                    position
+                    for position in (pending.find("\\n"), pending.find("\\r"))
+                    if position >= 0
+                ]
+                if not newline_positions:
+                    break
+
+                newline_index = min(newline_positions)
+                if pending[newline_index] == "\\r" and newline_index == len(pending) - 1:
+                    break
+
+                line = pending[:newline_index]
+                separator_length = (
+                    2
+                    if pending[newline_index:newline_index + 2] == "\\r\\n"
+                    else 1
+                )
+                pending = pending[newline_index + separator_length:]
+
+                self._type_stream_line(line, line_index, previous_line)
+                previous_line = line
+                line_index += 1
+
+        if not received:
+            raise RuntimeError("The AI did not stream any code.")
+
+        if pending.endswith("\\r"):
+            pending = pending[:-1]
+
+        if pending:
+            content = self.set_line_indentation(
+                pending,
+                line_index,
+                previous_line,
+            )
+            for character in content:
+                self.type_character(character)
+
+        self.pause(0.5, 1.0)
+
+    def save_current_file(self):
+        pyautogui.hotkey("ctrl", "s")
+        time.sleep(0.5)
+
+    def save_new_file(self, absolute_path):
+        """Save a streamed untitled editor to its approved new workspace path."""
+        pyautogui.hotkey("ctrl", "shift", "s")
+        time.sleep(1.0)
+        pyautogui.hotkey("ctrl", "a")
+        pyautogui.write(str(absolute_path), interval=0.02)
+        pyautogui.press("enter")
+        time.sleep(1.2)
+
     def press(self, key):
         pyautogui.press(key)
 
