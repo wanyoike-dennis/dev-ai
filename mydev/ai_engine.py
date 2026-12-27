@@ -1,0 +1,738 @@
+
+import ast
+import json
+import os
+import re
+import socket
+import urllib.error
+import urllib.request
+from pathlib import PurePosixPath, PureWindowsPath
+
+from dotenv import load_dotenv
+
+
+load_dotenv()
+
+
+MAX_REGENERATION_ATTEMPTS = 2
+
+
+SYSTEM_INSTRUCTIONS = """
+You are MyDev AI, a local software development agent.
+
+You help users build, maintain, debug and improve real software projects.
+
+SUPPORTED TECHNOLOGIES:
+Python, JavaScript, TypeScript, React, JSX, TSX, HTML, CSS,
+Kotlin, Java, Android Jetpack Compose, SQL, Node.js, NestJS
+and React Native.
+
+DEVELOPMENT RULES:
+- Inspect supplied project context before proposing changes.
+- Preserve existing architecture and working functionality.
+- Prefer minimal, focused changes.
+- Return complete file contents, never partial patches.
+- Follow existing coding conventions.
+- Never invent project details.
+- Never expose passwords, API keys or secrets.
+- Never modify environment files, credentials or secret files.
+- Never propose deleting files.
+- Do not execute commands yourself.
+- Do not wrap file contents in Markdown code fences.
+- Do not include explanatory text inside generated source files.
+- Never claim changes have already been applied or tested.
+"""
+
+
+CHANGE_FORMAT_INSTRUCTIONS = """
+Return ONLY a valid JSON object with this structure:
+
+{
+  "summary": "Brief explanation of the implementation.",
+  "changes": [
+    {
+      "path": "relative/path/to/file.py",
+      "action": "create",
+      "content": "Complete file contents."
+    }
+  ]
+}
+
+RULES:
+1. Root object must contain summary and changes.
+2. changes must be a JSON array.
+3. Each change must contain path, action and content.
+4. action must be create or replace.
+5. Paths must be relative to the selected workspace.
+6. Never use absolute paths or parent-directory traversal.
+7. Never propose deleting files.
+8. Never modify environment files, credentials, keys or secrets.
+9. Never include Markdown fences around JSON.
+10. Return complete file contents, not patches.
+11. Change as few files as possible.
+12. Propose no more than three files.
+13. If context is insufficient, return an empty changes array.
+14. Do not claim changes have been applied or tested.
+15. Empty Python __init__.py package marker files are allowed.
+16. Never return empty content for ordinary source or test files.
+"""
+
+
+class AIEngine:
+
+    def __init__(self):
+
+        self.model = os.getenv(
+            "OLLAMA_MODEL",
+            "qwen2.5-coder:3b"
+        )
+
+        self.host = os.getenv(
+            "OLLAMA_HOST",
+            "http://localhost:11434"
+        ).rstrip("/")
+
+        self.timeout = int(
+            os.getenv("OLLAMA_TIMEOUT", "600")
+        )
+
+        self.history = []
+
+    def _request(self, payload):
+
+        request = urllib.request.Request(
+            url=f"{self.host}/api/chat",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST"
+        )
+
+        try:
+
+            with urllib.request.urlopen(
+                request,
+                timeout=self.timeout
+            ) as response:
+
+                result = json.loads(
+                    response.read().decode("utf-8")
+                )
+
+            message = result.get("message", {})
+
+            if not isinstance(message, dict):
+                raise RuntimeError(
+                    "Ollama returned an invalid message."
+                )
+
+            content = message.get("content", "")
+
+            if not isinstance(content, str):
+                raise RuntimeError(
+                    "Ollama returned invalid response content."
+                )
+
+            return content.strip()
+
+        except urllib.error.HTTPError as exc:
+
+            error_body = exc.read().decode(
+                "utf-8",
+                errors="replace"
+            )
+
+            raise RuntimeError(
+                f"Ollama HTTP {exc.code}: {error_body}"
+            ) from exc
+
+        except urllib.error.URLError as exc:
+
+            raise RuntimeError(
+                "Cannot connect to Ollama. "
+                "Make sure Ollama is running."
+            ) from exc
+
+        except (socket.timeout, TimeoutError) as exc:
+
+            raise RuntimeError(
+                "The local AI request timed out. "
+                "Try a shorter request."
+            ) from exc
+
+        except json.JSONDecodeError as exc:
+
+            raise RuntimeError(
+                "Ollama returned an invalid response."
+            ) from exc
+
+    @staticmethod
+    def _clean_generated_content(content, path=None):
+
+        if not isinstance(content, str):
+            raise ValueError(
+                "Generated file content must be text."
+            )
+
+        content = content.strip()
+
+        # An empty __init__.py is a valid Python package marker.
+        if not content:
+
+            if (
+                path
+                and PurePosixPath(
+                    path.replace("\\", "/")
+                ).name == "__init__.py"
+            ):
+                return ""
+
+            # Keep empty content temporarily.
+            # The validation stage will request regeneration.
+            return ""
+
+        match = re.fullmatch(
+            r"```[a-zA-Z0-9_+#.-]*[ \t]*\r?\n"
+            r"(.*?)"
+            r"\r?\n```",
+            content,
+            flags=re.DOTALL
+        )
+
+        if match:
+            content = match.group(1)
+
+        return content.rstrip() + "\n"
+
+    @staticmethod
+    def _validate_generated_content(path, content):
+
+        suffix = PurePosixPath(path).suffix.lower()
+
+        if suffix == ".py":
+
+            try:
+
+                ast.parse(
+                    content,
+                    filename=path
+                )
+
+            except SyntaxError as exc:
+
+                location = (
+                    f"line {exc.lineno}"
+                    if exc.lineno
+                    else "unknown line"
+                )
+
+                raise ValueError(
+                    f"Generated Python file '{path}' "
+                    f"contains a syntax error at {location}: "
+                    f"{exc.msg}"
+                ) from exc
+
+    @staticmethod
+    def _validate_path(path):
+
+        if not isinstance(path, str) or not path.strip():
+            raise ValueError(
+                "A proposed file has no valid path."
+            )
+
+        normalized = path.replace("\\", "/")
+
+        posix_path = PurePosixPath(normalized)
+        windows_path = PureWindowsPath(path)
+
+        if (
+            posix_path.is_absolute()
+            or windows_path.is_absolute()
+            or windows_path.drive
+            or ".." in posix_path.parts
+            or ".." in windows_path.parts
+        ):
+
+            raise ValueError(
+                f"Unsafe file path proposed by AI: {path}"
+            )
+
+        if normalized.startswith("/"):
+            raise ValueError(
+                "Absolute paths are not allowed."
+            )
+
+        if any(
+            part.lower() in {
+                ".env",
+                ".mydev_backups",
+                ".git",
+                ".venv",
+                "venv",
+                "node_modules"
+            }
+            for part in posix_path.parts
+        ):
+
+            raise ValueError(
+                f"Protected path proposed by AI: {path}"
+            )
+
+        filename = posix_path.name.lower()
+
+        if filename.startswith(".env"):
+
+            raise ValueError(
+                "Environment files cannot be modified."
+            )
+
+        return normalized
+
+    def _parse_proposal(self, answer):
+
+        try:
+
+            proposal = json.loads(answer)
+
+        except json.JSONDecodeError as exc:
+
+            raise RuntimeError(
+                "The AI did not return valid change instructions."
+            ) from exc
+
+        if not isinstance(proposal, dict):
+            raise RuntimeError(
+                "Invalid development proposal."
+            )
+
+        summary = proposal.get("summary")
+        changes = proposal.get("changes")
+
+        if not isinstance(summary, str):
+            raise RuntimeError(
+                "The proposal has no valid summary."
+            )
+
+        if not isinstance(changes, list):
+            raise RuntimeError(
+                "The proposal has no valid changes list."
+            )
+
+        if len(changes) > 3:
+
+            raise RuntimeError(
+                "The AI proposed too many files. "
+                "Split the task into smaller requests."
+            )
+
+        validated_changes = []
+        seen_paths = set()
+
+        for change in changes:
+
+            if not isinstance(change, dict):
+                raise RuntimeError(
+                    "Invalid file change entry."
+                )
+
+            path = self._validate_path(
+                change.get("path")
+            )
+
+            action = change.get("action")
+            content = change.get("content")
+
+            if action not in {"create", "replace"}:
+
+                raise RuntimeError(
+                    f"Unsupported action for {path}."
+                )
+
+            if not isinstance(content, str):
+
+                raise RuntimeError(
+                    f"Missing complete file content for {path}."
+                )
+
+            path_key = path.lower()
+
+            if path_key in seen_paths:
+
+                raise RuntimeError(
+                    "The AI proposed the same file more than once: "
+                    f"{path}"
+                )
+
+            seen_paths.add(path_key)
+
+            content = self._clean_generated_content(
+                content,
+                path
+            )
+
+            validated_changes.append({
+                "path": path,
+                "action": action,
+                "content": content
+            })
+
+        return {
+            "summary": summary,
+            "changes": validated_changes
+        }
+
+    def _find_invalid_python(self, changes):
+
+        for index, change in enumerate(changes):
+
+            path = change["path"]
+            content = change["content"]
+
+            filename = PurePosixPath(
+                path.replace("\\", "/")
+            ).name
+
+            # Empty __init__.py files are valid.
+            if not content.strip() and filename != "__init__.py":
+
+                return (
+                    index,
+                    f"Generated file '{path}' is empty. "
+                    "Complete file content is required."
+                )
+
+            try:
+
+                self._validate_generated_content(
+                    path,
+                    content
+                )
+
+            except ValueError as exc:
+
+                return index, str(exc)
+
+        return None
+
+    def _regenerate_invalid_file(
+        self,
+        change,
+        error_message,
+        attempt
+    ):
+
+        print(
+            f"\nMyDev AI detected an invalid or empty file: "
+            f"{change['path']}."
+        )
+
+        print(
+            f"Regenerating file "
+            f"({attempt}/{MAX_REGENERATION_ATTEMPTS})..."
+        )
+
+        repair_instructions = f"""
+A previously generated file failed validation.
+
+FILE PATH:
+{change['path']}
+
+REQUIRED ACTION:
+{change['action']}
+
+VALIDATION ERROR:
+{error_message}
+
+PREVIOUS GENERATED CONTENT:
+{change['content']}
+
+TASK:
+Regenerate this entire file from scratch.
+
+IMPORTANT REQUIREMENTS:
+- Return complete file contents.
+- Fix the reported validation error.
+- Never return empty content for an ordinary source or test file.
+- Use actual newline characters between source code lines.
+- Do not write literal backslash-n sequences as line separators.
+- Do not escape ordinary source code unnecessarily.
+- Do not return JSON strings as source code.
+- Do not use Markdown code fences.
+- Do not include explanatory text inside the file.
+- Preserve the original requested functionality.
+- Keep imports relevant to the file.
+- Do not introduce unrelated code.
+- An empty __init__.py is allowed when appropriate.
+
+Return exactly one file using the required JSON structure.
+Use the exact same path and action as the original file.
+"""
+
+        payload = {
+            "model": self.model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        SYSTEM_INSTRUCTIONS
+                        + "\n\n"
+                        + CHANGE_FORMAT_INSTRUCTIONS
+                    )
+                },
+                {
+                    "role": "user",
+                    "content": repair_instructions
+                }
+            ],
+            "format": "json",
+            "stream": False,
+            "keep_alive": "5m",
+            "options": {
+                "num_ctx": 4096,
+                "num_predict": 1800,
+                "temperature": 0.1
+            }
+        }
+
+        answer = self._request(payload)
+
+        repair_proposal = self._parse_proposal(answer)
+
+        if len(repair_proposal["changes"]) != 1:
+
+            raise RuntimeError(
+                "The regeneration response must contain exactly one file."
+            )
+
+        regenerated = repair_proposal["changes"][0]
+
+        if regenerated["path"] != change["path"]:
+
+            raise RuntimeError(
+                "The AI changed the original file path "
+                "during regeneration."
+            )
+
+        if regenerated["action"] != change["action"]:
+
+            raise RuntimeError(
+                "The AI changed the original file action "
+                "during regeneration."
+            )
+
+        return regenerated
+
+    def ask(self, prompt, project_context=None):
+
+        if not prompt or not prompt.strip():
+            return (
+                "Please enter a question or coding instruction."
+            )
+
+        user_message = prompt.strip()
+
+        if project_context:
+
+            user_message = (
+                "PROJECT CONTEXT:\n"
+                f"{project_context[:10000]}\n\n"
+                "USER REQUEST:\n"
+                f"{user_message}"
+            )
+
+        messages = [
+            {
+                "role": "system",
+                "content": SYSTEM_INSTRUCTIONS
+            }
+        ]
+
+        messages.extend(self.history[-4:])
+
+        messages.append({
+            "role": "user",
+            "content": user_message
+        })
+
+        answer = self._request({
+            "model": self.model,
+            "messages": messages,
+            "stream": False,
+            "keep_alive": "5m",
+            "options": {
+                "num_ctx": 4096,
+                "num_predict": 1200,
+                "temperature": 0.2
+            }
+        })
+
+        if not answer:
+            return (
+                "The local AI returned an empty response."
+            )
+
+        self.history.extend([
+            {
+                "role": "user",
+                "content": user_message
+            },
+            {
+                "role": "assistant",
+                "content": answer
+            }
+        ])
+
+        self.history = self.history[-8:]
+
+        return answer
+
+    def propose_changes(self, prompt, project_context):
+
+        if not prompt or not prompt.strip():
+            raise ValueError(
+                "Enter a development request."
+            )
+
+        if not project_context:
+
+            raise ValueError(
+                "Project context is required for development requests."
+            )
+
+        user_message = (
+            "PROJECT CONTEXT:\n"
+            f"{project_context[:10000]}\n\n"
+            "DEVELOPMENT REQUEST:\n"
+            f"{prompt.strip()}\n\n"
+            f"{CHANGE_FORMAT_INSTRUCTIONS}"
+        )
+
+        payload = {
+            "model": self.model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        SYSTEM_INSTRUCTIONS
+                        + "\n\n"
+                        + CHANGE_FORMAT_INSTRUCTIONS
+                    )
+                },
+                {
+                    "role": "user",
+                    "content": user_message
+                }
+            ],
+            "format": "json",
+            "stream": False,
+            "keep_alive": "5m",
+            "options": {
+                "num_ctx": 4096,
+                "num_predict": 2500,
+                "temperature": 0.1
+            }
+        }
+
+        answer = self._request(payload)
+
+        proposal = self._parse_proposal(answer)
+
+        # Validate all proposed files.
+        # Regenerate only the file that fails validation.
+
+        for attempt in range(
+            1,
+            MAX_REGENERATION_ATTEMPTS + 1
+        ):
+
+            invalid = self._find_invalid_python(
+                proposal["changes"]
+            )
+
+            if invalid is None:
+                return proposal
+
+            invalid_index, error_message = invalid
+
+            original_change = proposal["changes"][invalid_index]
+
+            try:
+
+                regenerated = self._regenerate_invalid_file(
+                    original_change,
+                    error_message,
+                    attempt
+                )
+
+            except (ValueError, RuntimeError, OSError) as exc:
+
+                raise RuntimeError(
+                    f"Could not regenerate "
+                    f"{original_change['path']}: {exc}"
+                ) from exc
+
+            proposal["changes"][invalid_index] = regenerated
+
+        # Final validation after all regeneration attempts.
+
+        invalid = self._find_invalid_python(
+            proposal["changes"]
+        )
+
+        if invalid is not None:
+
+            _, error_message = invalid
+
+            raise RuntimeError(
+                "The generated files are still invalid after "
+                f"{MAX_REGENERATION_ATTEMPTS} regeneration attempts. "
+                f"No files were saved. {error_message}"
+            )
+
+        return proposal
+
+    def reset_conversation(self):
+        self.history.clear()
+
+    def get_model(self):
+        return self.model
+
+    def get_host(self):
+        return self.host
+
+    def test_connection(self):
+
+        request = urllib.request.Request(
+            url=f"{self.host}/api/tags",
+            method="GET"
+        )
+
+        try:
+
+            with urllib.request.urlopen(
+                request,
+                timeout=10
+            ) as response:
+
+                result = json.loads(
+                    response.read().decode("utf-8")
+                )
+
+            models = result.get("models", [])
+
+            available_models = [
+                model.get("name", "")
+                for model in models
+            ]
+
+            if self.model not in available_models:
+
+                return (
+                    False,
+                    f"Model '{self.model}' was not found. "
+                    f"Run: ollama pull {self.model}"
+                )
+
+            return True, "Ollama connection successful."
+
+        except Exception as exc:
+            return False, str(exc)

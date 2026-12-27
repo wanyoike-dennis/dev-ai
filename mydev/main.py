@@ -1,0 +1,574 @@
+import pyautogui
+import re
+
+from mydev.ai_engine import AIEngine
+from mydev.computer import Computer
+from mydev.project import ProjectInspector
+from mydev.file_manager import FileManager
+from mydev.terminal import TerminalManager
+
+
+MAX_REPAIR_ATTEMPTS = 2
+
+
+HELP = """
+==================================================
+                 MYDEV AI
+          LOCAL SOFTWARE DEVELOPMENT
+==================================================
+
+AI:
+  ask <instruction>       Ask MyDev AI
+  develop <instruction>   Develop, test and fix code
+  reset                   Clear conversation history
+  model                   Show local AI model
+  test                    Test Ollama connection
+
+PROJECT:
+  workspace <path>        Select project directory
+  inspect                 Analyse project structure
+  files                   List project files
+  read <file>             Read a project file
+  write <file>            Create or edit a project file
+
+TERMINAL:
+  run <command>           Execute an approved project command
+
+DESKTOP:
+  code                    Enter multiline code mode
+  type <code>             Type code using keyboard events
+  keys <text>             Type text using keyboard events
+  press <key>             Press a key
+  hotkey <keys>           Keyboard shortcut
+  focus                   Focus VS Code
+  wait [seconds]          Wait
+  screenshot              Capture the screen
+
+GENERAL:
+  help                    Show commands
+  quit                    Exit MyDev AI
+
+Multiline input:
+  Type END alone on a line to finish.
+
+Emergency stop:
+  Move the mouse to the top-left corner.
+"""
+
+
+def read_multiline(title):
+    print(f"\n{title}")
+    print("Type END alone on a line to finish.\n")
+    lines = []
+    while True:
+        try:
+            line = input()
+            if line.strip().upper() == "END":
+                break
+            lines.append(line)
+        except KeyboardInterrupt:
+            print("\nInput cancelled.")
+            return None
+    return "\n".join(lines)
+
+
+def confirm(message):
+    answer = input(f"\n{message} (y/n): ").strip().lower()
+    return answer in {"y", "yes"}
+
+
+def extract_protected_paths(instruction):
+    """Extract files the user explicitly forbids the agent from changing."""
+    patterns = (
+        r"\bdo not\s+(?:modify|change|edit|overwrite|touch)\s+([^\n;]+)",
+        r"\bdon't\s+(?:modify|change|edit|overwrite|touch)\s+([^\n;]+)",
+        r"\bleave\s+([^\n;]+?)\s+(?:unchanged|as\s+is)",
+    )
+    protected = set()
+    for pattern in patterns:
+        for match in re.finditer(pattern, instruction, flags=re.IGNORECASE):
+            candidate = match.group(1).strip()
+            candidate = re.sub(r"^(?:the\s+)?(?:file\s+)?", "", candidate, flags=re.IGNORECASE)
+            candidate = candidate.strip().strip("`\"' ")
+            candidate = re.split(r"\s+(?:but|and|while|because)\s+", candidate, maxsplit=1, flags=re.IGNORECASE)[0]
+            candidate = candidate.rstrip(".,:!?) ]}")
+            if candidate and re.search(r"[A-Za-z0-9_.*-]", candidate):
+                protected.add(candidate.replace("\\", "/").casefold())
+    return protected
+
+
+def is_protected_path(path, protected_paths):
+    normalized = str(path).replace("\\", "/").strip("/").casefold()
+    basename = normalized.rsplit("/", 1)[-1]
+    for protected in protected_paths:
+        if normalized == protected or basename == protected:
+            return True
+        if "/" in protected and normalized.endswith("/" + protected):
+            return True
+    return False
+
+
+def apply_proposal(proposal, file_manager, protected_paths=None):
+    """Apply AI changes after reconciling actions and enforcing user exclusions."""
+    protected_paths = protected_paths or set()
+    changes = proposal["changes"]
+    applied = 0
+    rejected = 0
+    skipped = 0
+
+    for index, change in enumerate(changes, start=1):
+        path = change["path"]
+        proposed_action = str(change["action"]).strip().lower()
+        content = change["content"]
+
+        if is_protected_path(path, protected_paths):
+            print(f"Blocked: {path} is protected by your original instruction.")
+            skipped += 1
+            continue
+
+        print("\n" + "=" * 60)
+        print(f"CHANGE {index} OF {len(changes)}")
+        print("=" * 60)
+
+        if proposed_action not in {"create", "replace"}:
+            print(f"Cannot apply this change: unsupported AI action '{proposed_action}'.")
+            skipped += 1
+            continue
+
+        try:
+            # The actual workspace state is authoritative, not the model's guess.
+            action = file_manager.get_write_action(path)
+            if action != proposed_action:
+                print(
+                    "\nCorrecting AI-proposed action: "
+                    f"{proposed_action.upper()} -> {action.upper()}"
+                )
+            validation = file_manager.validate_write(path, action)
+        except (ValueError, OSError, RuntimeError) as exc:
+            print(f"Cannot apply this change: {exc}")
+            skipped += 1
+            continue
+
+        print(f"Action: {action.upper()}")
+        print(f"File: {path}")
+        print(f"Content size: {len(content)} characters")
+        if action == "replace":
+            print("An existing file will be backed up before replacement.")
+        else:
+            print("A new file will be created.")
+
+        print("\nPROPOSED COMPLETE FILE CONTENT")
+        print("-" * 60)
+        print(content)
+        print("-" * 60)
+
+        if not confirm(f"Approve this {action} operation?"):
+            print("Change rejected.")
+            rejected += 1
+            continue
+
+        try:
+            saved_path = file_manager.write_file(
+                validation["path"],
+                content,
+                allow_overwrite=(action == "replace"),
+                expected_action=action
+            )
+            print(f"\nSaved successfully: {saved_path}")
+            if file_manager.last_backup:
+                print("Previous version backed up to: " f"{file_manager.last_backup}")
+            applied += 1
+        except (ValueError, OSError, RuntimeError) as exc:
+            print(f"Could not apply change: {exc}")
+            skipped += 1
+
+    return {"applied": applied, "rejected": rejected, "skipped": skipped}
+
+
+def run_checks(terminal, selected_checks=None):
+    checks = selected_checks if selected_checks is not None else terminal.suggest_checks()
+    if not checks:
+        print("\nNo supported automated checks were detected.")
+        return []
+
+    results = []
+    print("\nAUTOMATED VERIFICATION")
+    print("=" * 60)
+    for check in checks:
+        print(f"\nCheck: {check['name']}")
+        print(f"Purpose: {check['reason']}")
+        print(f"Command: {check['command']}")
+
+        if not confirm("Run this verification command?"):
+            print("Verification skipped.")
+            results.append({
+                "check": check,
+                "success": False,
+                "skipped": True,
+                "output": "User skipped this verification."
+            })
+            continue
+
+        result = terminal.run(check["command"])
+        print("\nVERIFICATION RESULT")
+        print("-" * 60)
+        print(result["output"])
+        print("-" * 60)
+        print(f"{check['name']}: {'PASSED' if result['success'] else 'FAILED'}")
+        results.append({
+            "check": check,
+            "success": result["success"],
+            "skipped": False,
+            "output": result["output"]
+        })
+    return results
+
+
+def repair_failed_check(ai, inspector, file_manager, failed_check, attempt, original_instruction, protected_paths):
+    print("\nMyDev AI is analysing the verification failure...")
+    project_context = inspector.inspect()
+    repair_instruction = f"""
+The project has a failed automated verification.
+
+FAILED CHECK:
+{failed_check['check']['name']}
+
+COMMAND:
+{failed_check['check']['command']}
+
+ERROR OUTPUT:
+{failed_check['output']}
+
+REPAIR ATTEMPT:
+{attempt} of {MAX_REPAIR_ATTEMPTS}
+
+ORIGINAL USER REQUEST:
+{original_instruction}
+
+FILES THE USER EXPLICITLY PROHIBITED FROM CHANGING:
+{", ".join(sorted(protected_paths)) if protected_paths else "None explicitly identified"}
+
+TASK:
+Analyse the failure and propose the smallest necessary code correction.
+
+IMPORTANT:
+- Inspect the supplied project context.
+- Fix the actual cause of the failure.
+- Preserve existing working functionality.
+- The original user request and all its constraints remain binding during repair.
+- NEVER propose changes to any file listed as protected above.
+- Fix test expectations when they conflict with the existing implementation contract; do not change production code merely to satisfy an incorrect test expectation.
+- Do not modify environment files or secrets.
+- Do not delete files.
+- Return complete replacement file contents.
+- If the failure is caused by a missing dependency, external service,
+  configuration, or environment issue that cannot safely be fixed
+  through source files, explain this in the summary and return no changes.
+"""
+    return ai.propose_changes(repair_instruction, project_context)
+
+
+def run_development_agent(ai, inspector, file_manager, terminal, instruction):
+    if inspector.get_workspace() is None:
+        print("Select a workspace first.")
+        return
+
+    protected_paths = extract_protected_paths(instruction)
+    if protected_paths:
+        print("\nProtected files from your request: " + ", ".join(sorted(protected_paths)))
+
+    print("\nMyDev AI is analysing your project...")
+    project_context = inspector.inspect()
+    print("Preparing a development plan...")
+    proposal = ai.propose_changes(instruction, project_context)
+
+    print("\nDEVELOPMENT PLAN")
+    print("=" * 60)
+    print(proposal["summary"])
+    print("=" * 60)
+    if not proposal["changes"]:
+        print("\nNo file changes were proposed.")
+        return
+
+    print(f"\nProposed files: {len(proposal['changes'])}")
+    application = apply_proposal(proposal, file_manager, protected_paths)
+    print("\nDEVELOPMENT SUMMARY")
+    print("-" * 60)
+    print(f"Applied:  {application['applied']}")
+    print(f"Rejected: {application['rejected']}")
+    print(f"Skipped:  {application['skipped']}")
+    print("-" * 60)
+
+    if application["applied"] == 0:
+        print("No changes were applied. Verification was not started.")
+        return
+
+    print("\nChanges have been saved. They have not yet been verified.")
+    checks = terminal.suggest_checks()
+    if not checks:
+        print("\nNo automated checks were detected.")
+        return
+
+    results = run_checks(terminal, checks)
+    for result in results:
+        if result["success"] or result["skipped"]:
+            continue
+
+        failed_check = result
+        repaired = False
+        for attempt in range(1, MAX_REPAIR_ATTEMPTS + 1):
+            print("\n" + "=" * 60)
+            print(f"AUTOMATED REPAIR ATTEMPT {attempt}")
+            print("=" * 60)
+            try:
+                repair_proposal = repair_failed_check(
+                    ai, inspector, file_manager, failed_check, attempt,
+                    instruction, protected_paths
+                )
+            except (ValueError, RuntimeError, OSError) as exc:
+                print(f"AI repair could not be generated: {exc}")
+                break
+
+            print("\nREPAIR PLAN")
+            print("-" * 60)
+            print(repair_proposal["summary"])
+            print("-" * 60)
+            if not repair_proposal["changes"]:
+                print("The AI could not propose a safe source-code repair.")
+                break
+
+            repair_application = apply_proposal(repair_proposal, file_manager, protected_paths)
+            if repair_application["applied"] == 0:
+                print("No repair changes were applied.")
+                break
+
+            print("\nRe-running the failed verification...")
+            retry_result = terminal.run(failed_check["check"]["command"])
+            print("\nRE-VERIFICATION RESULT")
+            print("-" * 60)
+            print(retry_result["output"])
+            print("-" * 60)
+            if retry_result["success"]:
+                print(f"{failed_check['check']['name']}: PASSED AFTER REPAIR")
+                repaired = True
+                break
+
+            print(f"{failed_check['check']['name']} is still failing.")
+            failed_check = {"check": failed_check["check"], "output": retry_result["output"]}
+
+        if not repaired:
+            print("\nAutomatic repair did not resolve this check. Manual investigation may be required.")
+
+    print("\nFINAL DEVELOPMENT REPORT")
+    print("=" * 60)
+    final_results = run_checks(
+        terminal,
+        [check["check"] for check in results if not check["skipped"]]
+    ) if confirm("Run the original verification checks one final time?") else []
+
+    if final_results:
+        passed = sum(1 for result in final_results if result["success"])
+        print(f"\nFinal checks passed: {passed}/{len(final_results)}")
+    print("\nDevelopment session completed. Review the verification results above.")
+
+
+def main():
+    computer = Computer()
+    inspector = ProjectInspector()
+    file_manager = FileManager()
+    terminal = TerminalManager()
+    ai = None
+
+    print("\nMYDEV AI — Local Software Development Agent")
+    print("AI Runtime: Ollama")
+    print(HELP)
+
+    while True:
+        try:
+            raw = input("\nmydev> ").strip()
+            if not raw:
+                continue
+            command, _, argument = raw.partition(" ")
+            command = command.lower()
+            argument = argument.strip()
+
+            if command in {"quit", "exit"}:
+                print("MyDev AI stopped.")
+                break
+            elif command == "help":
+                print(HELP)
+
+            elif command == "workspace":
+                if not argument:
+                    print('Usage: workspace "C:\\path\\to\\project"')
+                    continue
+                path = argument.strip('"').strip("'")
+                workspace = inspector.set_workspace(path)
+                file_manager.set_workspace(workspace)
+                terminal.set_workspace(workspace)
+                print(f"\nWorkspace selected: {workspace}")
+
+            elif command == "inspect":
+                if inspector.get_workspace() is None:
+                    print("Select a workspace first.")
+                    continue
+                print("\nInspecting project...")
+                print(inspector.inspect())
+                print("\nProject inspection completed.")
+
+            elif command == "files":
+                if file_manager.get_workspace() is None:
+                    print("Select a workspace first.")
+                    continue
+                files = file_manager.list_files()
+                if not files:
+                    print("No supported project files found.")
+                    continue
+                print("\nPROJECT FILES:")
+                for file_path in files:
+                    print(f"  {file_path}")
+                print(f"\nTotal: {len(files)} files")
+
+            elif command == "read":
+                if not argument:
+                    print("Usage: read <relative-file-path>")
+                    continue
+                path = argument.strip('"').strip("'")
+                content = file_manager.read_file(path)
+                print(f"\n--- {path} ---")
+                print(content)
+                print(f"\n--- END {path} ---")
+
+            elif command == "write":
+                if not argument:
+                    print("Usage: write <relative-file-path>")
+                    continue
+                path = argument.strip('"').strip("'")
+                content = read_multiline(f"Enter content for {path}.")
+                if content is None:
+                    continue
+                print(f"\nTarget file: {path}")
+                print(f"Content length: {len(content)} characters")
+                if not confirm("Save this content?"):
+                    print("File operation cancelled.")
+                    continue
+                allow_overwrite = confirm("Allow replacing this file if it exists?")
+                saved_path = file_manager.write_file(
+                    path, content, allow_overwrite=allow_overwrite
+                )
+                print(f"\nFile saved successfully: {saved_path}")
+                if file_manager.last_backup:
+                    print(f"Backup created: {file_manager.last_backup}")
+
+            elif command == "ask":
+                if not argument:
+                    print("Usage: ask <your development instruction>")
+                    continue
+                if ai is None:
+                    ai = AIEngine()
+                project_context = None
+                if inspector.get_workspace() is not None:
+                    print("Loading project context...")
+                    project_context = inspector.inspect()
+                print("\nMyDev AI is thinking...\n")
+                answer = ai.ask(argument, project_context)
+                print("\nMYDEV AI")
+                print("-" * 60)
+                print(answer)
+                print("-" * 60)
+
+            elif command == "develop":
+                if not argument:
+                    print("Usage: develop <development request>")
+                    continue
+                if ai is None:
+                    ai = AIEngine()
+                run_development_agent(ai, inspector, file_manager, terminal, argument)
+
+            elif command == "reset":
+                if ai is not None:
+                    ai.reset_conversation()
+                print("AI conversation history cleared.")
+
+            elif command == "model":
+                if ai is None:
+                    ai = AIEngine()
+                print(f"Local model: {ai.get_model()}")
+                print(f"Ollama host: {ai.get_host()}")
+
+            elif command == "test":
+                if ai is None:
+                    ai = AIEngine()
+                success, message = ai.test_connection()
+                print(message)
+                if success:
+                    print("MyDev AI is ready.")
+
+            elif command == "run":
+                if not argument:
+                    print("Usage: run <command>")
+                    continue
+                if terminal.workspace is None:
+                    print("Select a workspace first.")
+                    continue
+                print("\nYou are about to execute:")
+                print(argument)
+                print(f"\nWorking directory: {terminal.workspace}")
+                if not confirm("Execute this command?"):
+                    print("Command cancelled.")
+                    continue
+                result = terminal.run(argument)
+                print("\nCOMMAND RESULT")
+                print("-" * 60)
+                print(result["output"])
+                print("-" * 60)
+                if result["success"]:
+                    print("Exit code: 0 — SUCCESS")
+                else:
+                    print(f"Exit code: {result['return_code']} — FAILED")
+
+            elif command == "code":
+                code = read_multiline("Enter code for the VS Code editor.")
+                if code and code.strip():
+                    computer.type_code(code)
+
+            elif command in {"type", "keys"}:
+                if argument:
+                    computer.type_code(argument)
+                else:
+                    print(f"Usage: {command} <code>")
+
+            elif command == "focus":
+                if computer.focus_vscode():
+                    print("VS Code editor focused.")
+
+            elif command == "press":
+                if argument:
+                    computer.press(argument)
+
+            elif command == "hotkey":
+                keys = [part.strip().lower() for part in argument.split("+") if part.strip()]
+                if keys:
+                    computer.hotkey(*keys)
+
+            elif command == "wait":
+                computer.wait(float(argument) if argument else 1.0)
+
+            elif command == "screenshot":
+                print(f"Saved: {computer.screenshot()}")
+
+            else:
+                print("Unknown command. Type 'help'.")
+
+        except pyautogui.FailSafeException:
+            print("\nEmergency stop triggered.")
+            break
+        except (ValueError, OSError, RuntimeError) as exc:
+            print(f"\nError: {exc}")
+        except KeyboardInterrupt:
+            print("\nStopped by user.")
+            break
+
+
+if __name__ == "__main__":
+    main()
