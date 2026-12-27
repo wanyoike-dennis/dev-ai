@@ -7,7 +7,7 @@ from mydev.computer import Computer
 from mydev.project import ProjectInspector
 from mydev.file_manager import FileManager
 from mydev.terminal import TerminalManager
-from mydev.streaming import strip_markdown_fences
+from mydev.streaming import normalize_escaped_newlines, strip_markdown_fences
 
 
 MAX_REPAIR_ATTEMPTS = 2
@@ -362,7 +362,7 @@ def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, pr
                 # Ollama models sometimes wrap source in Markdown fences despite
                 # the prompt. Strip only the outer fence while preserving live,
                 # incremental typing and the existing keyboard delay.
-                for fragment in strip_markdown_fences(raw_stream):
+                for fragment in strip_markdown_fences(normalize_escaped_newlines(raw_stream)):
                     fragments.append(fragment)
                     yield fragment
 
