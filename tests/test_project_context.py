@@ -11,6 +11,7 @@ class TestRelevantProjectContext(unittest.TestCase):
         self.temporary_directory = tempfile.TemporaryDirectory()
         self.workspace = Path(self.temporary_directory.name)
         (self.workspace / "src").mkdir()
+        (self.workspace / "tests").mkdir()
         (self.workspace / ".venv" / "Lib").mkdir(parents=True)
 
         (self.workspace / "src" / "payment_service.py").write_text(
@@ -22,6 +23,18 @@ class TestRelevantProjectContext(unittest.TestCase):
         (self.workspace / "src" / "unrelated.py").write_text(
             "def render_calendar():\n"
             "    return []\n",
+            encoding="utf-8",
+        )
+        (self.workspace / "tests" / "test_indentation.py").write_text(
+            "class TestIndentation(unittest.TestCase):\n"
+            "    def test_method_indentation(self):\n"
+            "        self.assertTrue(True)\n",
+            encoding="utf-8",
+        )
+        (self.workspace / "tests" / "test_payment_service.py").write_text(
+            "class TestPaymentService(unittest.TestCase):\n"
+            "    def test_process_payment(self):\n"
+            "        self.assertTrue(True)\n",
             encoding="utf-8",
         )
         (self.workspace / ".env").write_text(
@@ -77,6 +90,18 @@ class TestRelevantProjectContext(unittest.TestCase):
 
         self.assertNotIn("src/payment_service.py", selected_paths)
         self.assertNotIn("src/unrelated.py", selected_paths)
+        self.assertNotIn("tests/test_indentation.py", selected_paths)
+        self.assertNotIn("tests/test_payment_service.py", selected_paths)
+
+    def test_explicit_testing_request_includes_relevant_test_file(self):
+        relevant_files = self.inspector.get_relevant_files(
+            "add unit tests for payment service processing",
+            refresh_index=True,
+        )
+
+        selected_paths = {item["path"] for item in relevant_files}
+
+        self.assertIn("tests/test_payment_service.py", selected_paths)
 
 
 if __name__ == "__main__":
