@@ -243,11 +243,11 @@ class AIEngine:
     def _exclude_target_file_context(project_context, target_path):
         """Remove the target's existing contents from its own generation context."""
         target_key = target_path.replace("\\", "/").casefold()
-        sections = re.split(r"(?=\\n\\nFILE: )", project_context)
+        sections = re.split(r"(?=\n\nFILE: )", project_context)
         filtered = []
 
         for section in sections:
-            match = re.match(r"\\n\\nFILE: ([^\\n]+)", section)
+            match = re.match(r"\n\nFILE: ([^\n]+)", section)
             if match:
                 context_path = match.group(1).replace("\\", "/").casefold()
                 if context_path == target_key:
