@@ -53,3 +53,131 @@ def strip_markdown_fences(fragments: Iterable[str]) -> Iterator[str]:
             yield tail[:end]
     elif tail:
         yield tail
+
+
+def normalize_escaped_newlines(fragments: Iterable[str]) -> Iterator[str]:
+    """Convert escaped line separators outside Python strings into real newlines.
+
+    Some local models emit the two-character sequence \\n between source
+    lines instead of an actual newline. Convert those separators incrementally
+    while preserving escapes inside single, double, and triple-quoted strings.
+    """
+    buffer = ""
+    in_string = False
+    quote = ""
+    triple_quoted = False
+    escaped = False
+    in_comment = False
+
+    for fragment in fragments:
+        if not isinstance(fragment, str):
+            raise TypeError("Stream fragments must be strings.")
+        if not fragment:
+            continue
+
+        buffer += fragment
+        output = []
+        position = 0
+
+        while position < len(buffer):
+            character = buffer[position]
+
+            if in_string:
+                if escaped:
+                    output.append(character)
+                    escaped = False
+                    position += 1
+                    continue
+
+                if character == "\\\\":
+                    if position + 1 >= len(buffer):
+                        break
+                    output.append(character)
+                    escaped = True
+                    position += 1
+                    continue
+
+                if character == quote:
+                    if triple_quoted:
+                        remaining = buffer[position:]
+                        if len(remaining) < 3 and remaining == quote * len(remaining):
+                            break
+                        if buffer.startswith(quote * 3, position):
+                            output.append(quote * 3)
+                            position += 3
+                            in_string = False
+                            triple_quoted = False
+                            quote = ""
+                            continue
+                    else:
+                        output.append(character)
+                        position += 1
+                        in_string = False
+                        quote = ""
+                        continue
+
+                output.append(character)
+                position += 1
+                continue
+
+            if in_comment:
+                if character == "\\\\":
+                    if position + 1 >= len(buffer):
+                        break
+                    if buffer[position + 1] == "n":
+                        output.append("\\n")
+                        position += 2
+                        in_comment = False
+                        continue
+                output.append(character)
+                position += 1
+                if character in "\\r\\n":
+                    in_comment = False
+                continue
+
+            if character == "#":
+                output.append(character)
+                in_comment = True
+                position += 1
+                continue
+
+            if character == "\\\\":
+                if position + 1 >= len(buffer):
+                    break
+                if buffer[position + 1] == "n":
+                    output.append("\\n")
+                    position += 2
+                else:
+                    output.append(character)
+                    position += 1
+                continue
+
+            if character in {"'", '"'}:
+                remaining = buffer[position:]
+                if len(remaining) < 3 and remaining == character * len(remaining):
+                    break
+                if buffer.startswith(character * 3, position):
+                    output.append(character * 3)
+                    position += 3
+                    in_string = True
+                    quote = character
+                    triple_quoted = True
+                    escaped = False
+                else:
+                    output.append(character)
+                    position += 1
+                    in_string = True
+                    quote = character
+                    triple_quoted = False
+                    escaped = False
+                continue
+
+            output.append(character)
+            position += 1
+
+        buffer = buffer[position:]
+        if output:
+            yield "".join(output)
+
+    if buffer:
+        yield buffer
