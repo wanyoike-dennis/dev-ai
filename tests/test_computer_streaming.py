@@ -26,12 +26,12 @@ class TestComputerStreaming(unittest.TestCase):
         self.computer.set_line_indentation = MagicMock(
             side_effect=lambda line, line_index, previous_line: line
         )
+        self.computer.press = MagicMock()
 
     def test_types_fragments_as_lines_arrive(self):
-        with patch("mydev.computer.pyautogui.press") as press:
-            self.computer.type_code_stream(
-                ["first", "\nsec", "ond\r", "\nthird"]
-            )
+        self.computer.type_code_stream(
+            ["first", "\nsec", "ond\r", "\nthird"]
+        )
 
         typed = "".join(
             call.args[0]
@@ -43,7 +43,7 @@ class TestComputerStreaming(unittest.TestCase):
             3,
         )
         self.assertEqual(
-            [call.args[0] for call in press.call_args_list],
+            [call.args[0] for call in self.computer.press.call_args_list],
             ["enter", "enter"],
         )
 
