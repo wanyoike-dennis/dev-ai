@@ -21,6 +21,7 @@ class TestComputerStreaming(unittest.TestCase):
         self.computer.min_line_delay = 0.8
         self.computer.max_line_delay = 1.2
         self.computer.pause = MagicMock()
+        self.computer._ensure_stream_editor_focus = MagicMock()
         self.computer.type_character = MagicMock()
         self.computer.set_line_indentation = MagicMock(
             side_effect=lambda line, line_index, previous_line: line
