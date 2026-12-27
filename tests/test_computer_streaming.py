@@ -10,7 +10,8 @@ with patch.dict(
         "pygetwindow": MagicMock(),
     },
 ):
-    from mydev.computer import Computer
+    from mydev import computer as computer_module
+from mydev.computer import Computer
 from mydev.streaming import normalize_escaped_newlines, strip_markdown_fences, unwrap_serialized_source
 
 
@@ -53,8 +54,8 @@ class TestComputerStreaming(unittest.TestCase):
         )
 
     def test_auto_indent_cleanup_clears_current_line_without_merging_lines(self):
-        with patch("mydev.computer.pyautogui.press") as press, patch(
-            "mydev.computer.pyautogui.hotkey"
+        with patch.object(computer_module.pyautogui, "press") as press, patch.object(
+            computer_module.pyautogui, "hotkey"
         ) as hotkey:
             Computer.set_line_indentation(
                 self.computer,
