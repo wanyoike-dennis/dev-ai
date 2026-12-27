@@ -585,6 +585,180 @@ Use the exact same path and action as the original file.
 
         return answer
 
+    def plan_changes(self, prompt, project_context):
+        """Ask for file targets and an implementation summary without generating code."""
+        if not prompt or not prompt.strip():
+            raise ValueError("Enter a development request.")
+        if not project_context:
+            raise ValueError("Project context is required for development requests.")
+
+        plan_instructions = """
+Return ONLY valid JSON with this structure:
+{
+  "summary": "Short implementation plan.",
+  "files": [
+    {
+      "path": "relative/path/to/file.py",
+      "action": "create",
+      "reason": "Why this file needs to change."
+    }
+  ]
+}
+Rules:
+- Return no more than three files.
+- Use only create or replace actions.
+- Use workspace-relative paths only.
+- Never use absolute paths, parent traversal, secrets, or environment files.
+- Do not include source code in this plan.
+- Prefer the smallest focused set of files.
+- If no safe change is possible, return an empty files array.
+"""
+        answer = self._request({
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": SYSTEM_INSTRUCTIONS},
+                {
+                    "role": "user",
+                    "content": (
+                        "PROJECT CONTEXT:\\n"
+                        f"{project_context[:24000]}\\n\\n"
+                        "DEVELOPMENT REQUEST:\\n"
+                        f"{prompt.strip()}\\n\\n"
+                        f"{plan_instructions}"
+                    ),
+                },
+            ],
+            "format": "json",
+            "stream": False,
+            "keep_alive": "5m",
+            "options": {
+                "num_ctx": 4096,
+                "num_predict": 900,
+                "temperature": 0.1,
+            },
+        })
+
+        try:
+            plan = json.loads(answer)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("The AI returned an invalid development plan.") from exc
+
+        if not isinstance(plan, dict) or not isinstance(plan.get("summary"), str):
+            raise RuntimeError("The AI returned an incomplete development plan.")
+        files = plan.get("files")
+        if not isinstance(files, list) or len(files) > 3:
+            raise RuntimeError("The AI plan contains an invalid file list.")
+
+        validated = []
+        seen = set()
+        for item in files:
+            if not isinstance(item, dict):
+                raise RuntimeError("The AI plan contains an invalid file entry.")
+            path = self._validate_path(item.get("path"))
+            action = item.get("action")
+            if action not in {"create", "replace"}:
+                raise RuntimeError(f"Unsupported planned action for {path}.")
+            if path.casefold() in seen:
+                raise RuntimeError(f"The AI planned the same file more than once: {path}")
+            seen.add(path.casefold())
+            reason = item.get("reason", "")
+            if not isinstance(reason, str):
+                reason = ""
+            validated.append({
+                "path": path,
+                "action": action,
+                "reason": reason,
+            })
+
+        return {"summary": plan["summary"], "files": validated}
+
+    def stream_file_content(self, prompt, project_context, change):
+        """Yield source-code fragments directly from Ollama's streaming response."""
+        path = change["path"]
+        action = change["action"]
+        reason = change.get("reason", "")
+
+        user_message = f"""
+PROJECT CONTEXT:
+{project_context[:24000]}
+
+ORIGINAL USER REQUEST:
+{prompt.strip()}
+
+FILE TO GENERATE:
+{path}
+
+REQUIRED ACTION:
+{action}
+
+WHY THIS FILE IS INCLUDED:
+{reason}
+
+Generate the complete contents of this one file now.
+
+Requirements:
+- Output source code only, not JSON and not Markdown fences.
+- Do not include explanations or status messages.
+- Return the entire file, not a patch or excerpt.
+- Preserve the project's existing architecture and conventions.
+- Respect the original request and all its constraints.
+- Do not modify secrets, environment files, or unrelated functionality.
+- Use real newline characters.
+"""
+
+        request = urllib.request.Request(
+            url=f"{self.host}/api/chat",
+            data=json.dumps({
+                "model": self.model,
+                "messages": [
+                    {"role": "system", "content": SYSTEM_INSTRUCTIONS},
+                    {"role": "user", "content": user_message},
+                ],
+                "stream": True,
+                "keep_alive": "5m",
+                "options": {
+                    "num_ctx": 4096,
+                    "num_predict": 3000,
+                    "temperature": 0.1,
+                },
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+
+        received = False
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                for raw_line in response:
+                    if not raw_line.strip():
+                        continue
+                    try:
+                        packet = json.loads(raw_line.decode("utf-8"))
+                    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                        raise RuntimeError("Ollama returned an invalid streaming response.") from exc
+
+                    if packet.get("error"):
+                        raise RuntimeError(f"Ollama streaming error: {packet['error']}")
+
+                    message = packet.get("message", {})
+                    fragment = message.get("content", "") if isinstance(message, dict) else ""
+                    if fragment:
+                        if not isinstance(fragment, str):
+                            raise RuntimeError("Ollama streamed invalid source content.")
+                        received = True
+                        yield fragment
+
+            if not received:
+                raise RuntimeError(f"Ollama returned no source code for {path}.")
+
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"Ollama HTTP {exc.code}: {body}") from exc
+        except urllib.error.URLError as exc:
+            raise RuntimeError("Cannot connect to Ollama. Make sure Ollama is running.") from exc
+        except (socket.timeout, TimeoutError) as exc:
+            raise RuntimeError("The local AI streaming request timed out.") from exc
+
     def propose_changes(self, prompt, project_context):
 
         if not prompt or not prompt.strip():
