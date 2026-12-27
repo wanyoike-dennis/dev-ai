@@ -72,7 +72,7 @@ class TestComputerStreaming(unittest.TestCase):
             ["home", "home"],
         )
         hotkey.assert_called_once_with("shift", "end")
-        self.assertIn("backspace", [call.args[0] for call in press.call_args_list])
+        self.assertNotIn("backspace", [call.args[0] for call in press.call_args_list])
 
     def test_rejects_empty_stream(self):
         with self.assertRaises(RuntimeError):
