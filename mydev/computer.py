@@ -176,9 +176,17 @@ class Computer:
         if exists:
             pyautogui.hotkey("ctrl", "p")
             time.sleep(0.4)
-            pyautogui.write(str(relative_path).replace("\\\\", "/"), interval=0.02)
+            pyautogui.write(str(relative_path).replace("\\", "/"), interval=0.02)
             pyautogui.press("enter")
             time.sleep(1.2)
+            active_window = pygetwindow.getActiveWindow()
+            if (
+                active_window
+                and Path(relative_path).name.lower() not in active_window.title.lower()
+            ):
+                raise RuntimeError(
+                    f"VS Code did not open the expected file: {relative_path}"
+                )
         else:
             pyautogui.hotkey("ctrl", "n")
             time.sleep(0.8)
