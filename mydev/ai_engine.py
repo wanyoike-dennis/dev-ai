@@ -209,27 +209,52 @@ class AIEngine:
         suffix = PurePosixPath(path).suffix.lower()
 
         if suffix == ".py":
-
             try:
+                parsed_json = json.loads(content)
+            except json.JSONDecodeError:
+                parsed_json = None
 
-                ast.parse(
-                    content,
-                    filename=path
+            if (
+                isinstance(parsed_json, dict)
+                and isinstance(parsed_json.get("summary"), str)
+                and ("files" in parsed_json or "changes" in parsed_json)
+            ):
+                raise ValueError(
+                    f"The AI returned a development plan instead of "
+                    f"Python source for '{path}'. The file was not saved. "
+                    "Retry generation after clearing stale plan content."
                 )
 
+            try:
+                ast.parse(content, filename=path)
             except SyntaxError as exc:
-
                 location = (
                     f"line {exc.lineno}"
                     if exc.lineno
                     else "unknown line"
                 )
-
                 raise ValueError(
                     f"Generated Python file '{path}' "
                     f"contains a syntax error at {location}: "
                     f"{exc.msg}"
                 ) from exc
+
+    @staticmethod
+    def _exclude_target_file_context(project_context, target_path):
+        """Remove the target's existing contents from its own generation context."""
+        target_key = target_path.replace("\\", "/").casefold()
+        sections = re.split(r"(?=\\n\\nFILE: )", project_context)
+        filtered = []
+
+        for section in sections:
+            match = re.match(r"\\n\\nFILE: ([^\\n]+)", section)
+            if match:
+                context_path = match.group(1).replace("\\", "/").casefold()
+                if context_path == target_key:
+                    continue
+            filtered.append(section)
+
+        return "".join(filtered)
 
     @staticmethod
     def _validate_path(path):
@@ -678,9 +703,18 @@ Rules:
         action = change["action"]
         reason = change.get("reason", "")
 
+        generation_context = self._exclude_target_file_context(
+            project_context,
+            path,
+        )
+
         user_message = f"""
 PROJECT CONTEXT:
-{project_context[:24000]}
+{generation_context[:24000]}
+
+The existing contents of the target file, if any, are intentionally excluded.
+Do not reproduce a previous development plan, file list, or JSON metadata as
+source code. Generate the actual implementation required by the original request.
 
 ORIGINAL USER REQUEST:
 {prompt.strip()}
