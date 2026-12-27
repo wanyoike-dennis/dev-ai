@@ -48,6 +48,23 @@ class TestComputerStreaming(unittest.TestCase):
             ["enter", "enter"],
         )
 
+    def test_auto_indent_cleanup_clears_current_line_without_merging_lines(self):
+        with patch("mydev.computer.pyautogui.press") as press, patch(
+            "mydev.computer.pyautogui.hotkey"
+        ) as hotkey:
+            self.computer.set_line_indentation(
+                "    return value",
+                1,
+                "    if ready:",
+            )
+
+        self.assertEqual(
+            [call.args[0] for call in press.call_args_list[:2]],
+            ["home", "home"],
+        )
+        hotkey.assert_called_once_with("shift", "end")
+        self.assertIn("backspace", [call.args[0] for call in press.call_args_list])
+
     def test_rejects_empty_stream(self):
         with self.assertRaises(RuntimeError):
             self.computer.type_code_stream([])
