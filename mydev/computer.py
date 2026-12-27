@@ -131,8 +131,14 @@ class Computer:
             )
 
             if has_auto_indent:
+                # VS Code Home toggles between the first non-whitespace
+                # character and column zero. Press it twice to guarantee
+                # column zero, then select the entire auto-indented blank
+                # line. Shift+Home can select nothing on an empty line and
+                # Backspace would then merge it with the previous line.
                 pyautogui.press("home")
-                pyautogui.hotkey("shift", "home")
+                pyautogui.press("home")
+                pyautogui.hotkey("shift", "end")
                 pyautogui.press("backspace")
 
         full_tabs = indentation // self.tab_size
