@@ -1,4 +1,3 @@
-
 import ast
 import os
 import re
@@ -441,6 +440,29 @@ class ProjectInspector:
         if not request_tokens:
             return 0
 
+        testing_terms = {
+            "test", "tests", "testing", "unittest",
+            "pytest", "coverage",
+        }
+        is_testing_request = bool(
+            request_tokens.intersection(testing_terms)
+        )
+
+        path_parts = [
+            part.lower()
+            for part in Path(item["path"]).parts
+        ]
+        is_test_file = any(
+            part in {"test", "tests", "spec", "specs"}
+            or part.startswith(("test_", "test.", "spec_", "spec."))
+            for part in path_parts
+        )
+
+        # Test files are useful context when the user asks to work on tests.
+        # Generic words such as "class" and "method" should not pull them in.
+        if is_test_file and not is_testing_request:
+            return 0
+
         # File extensions describe the language, not the file's relevance.
         # Compare request terms against the path without its final suffix.
         path_without_extension = str(
@@ -463,16 +485,8 @@ class ProjectInspector:
             score += 3
 
         # Testing requests should favour existing test files.
-        if request_tokens.intersection({
-            "test", "tests", "testing", "unittest",
-            "pytest", "coverage",
-        }):
-            path = item["path"].lower()
-            if (
-                "test" in path
-                or "spec" in path
-            ):
-                score += 10
+        if is_testing_request and is_test_file:
+            score += 10
 
         return score
 
