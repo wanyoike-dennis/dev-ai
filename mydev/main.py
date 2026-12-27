@@ -226,7 +226,6 @@ def run_checks(terminal, selected_checks=None):
 
 def repair_failed_check(ai, inspector, file_manager, failed_check, attempt, original_instruction, protected_paths):
     print("\nMyDev AI is analysing the verification failure...")
-    project_context = inspector.inspect()
     repair_instruction = f"""
 The project has a failed automated verification.
 
@@ -265,6 +264,10 @@ IMPORTANT:
   configuration, or environment issue that cannot safely be fixed
   through source files, explain this in the summary and return no changes.
 """
+    project_context = inspector.get_relevant_context(
+        repair_instruction,
+        refresh_index=True,
+    )
     return ai.propose_changes(repair_instruction, project_context)
 
 
@@ -278,7 +281,10 @@ def run_development_agent(ai, inspector, file_manager, terminal, instruction):
         print("\nProtected files from your request: " + ", ".join(sorted(protected_paths)))
 
     print("\nMyDev AI is analysing your project...")
-    project_context = inspector.inspect()
+    project_context = inspector.get_relevant_context(
+        instruction,
+        refresh_index=True,
+    )
     print("Preparing a development plan...")
     proposal = ai.propose_changes(instruction, project_context)
 
@@ -469,7 +475,10 @@ def main():
                 project_context = None
                 if inspector.get_workspace() is not None:
                     print("Loading project context...")
-                    project_context = inspector.inspect()
+                    project_context = inspector.get_relevant_context(
+                        argument,
+                        refresh_index=True,
+                    )
                 print("\nMyDev AI is thinking...\n")
                 answer = ai.ask(argument, project_context)
                 print("\nMYDEV AI")
