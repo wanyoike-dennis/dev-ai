@@ -342,7 +342,11 @@ def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, pr
                 target_directory = (file_manager.get_workspace() / path).resolve().parent
                 target_directory.mkdir(parents=True, exist_ok=True)
 
-            computer.prepare_file_for_stream(path, exists=(action == "replace"))
+            computer.prepare_file_for_stream(
+                path,
+                exists=(action == "replace"),
+                workspace=file_manager.get_workspace(),
+            )
             fragments = []
 
             def capture_stream():
