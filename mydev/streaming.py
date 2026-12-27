@@ -64,17 +64,12 @@ _SOURCE_FIRST_LINE = re.compile(
 
 
 def unwrap_serialized_source(fragments: Iterable[str]) -> Iterator[str]:
-    """Unwrap a model response that serialized an entire source file as one string.
-
-    The decision is made from the first encoded source line, so normal source
-    generation remains incremental. JSON escaping is decoded only after that
-    line looks like actual source code; ordinary Python string literals pass
-    through untouched.
-    """
+    """Unwrap a model response that serialized a whole source file as one string."""
     buffered = ""
+    mode = "undecided"
     quote = None
-    decided = False
-    wrapped = False
+    slash_count = 0
+    closed = False
 
     for fragment in fragments:
         if not isinstance(fragment, str):
@@ -82,71 +77,64 @@ def unwrap_serialized_source(fragments: Iterable[str]) -> Iterator[str]:
         if not fragment:
             continue
 
-        if decided and not wrapped:
-            yield fragment
-            continue
-
-        if not decided:
-            for position, character in enumerate(fragment):
-                if quote is None:
-                    if character.isspace() and not buffered:
-                        buffered += character
-                        continue
-                    if character in {"'", '"'} and not buffered:
-                        quote = character
-                        buffered += character
-                        continue
-                    buffered += fragment[position:]
-                    decided = True
-                    break
-
-                buffered += character
-                if character != "n":
-                    continue
-
-                slash_end = len(buffered) - 1
-                slash_start = slash_end
-                while slash_start > 0 and buffered[slash_start - 1] == "\\":
-                    slash_start -= 1
-                slash_count = slash_end - slash_start
-                if slash_count == 0 or slash_count % 2 == 0:
-                    continue
-
-                first_line = buffered[1:slash_start]
-                first_line += "\\" * (slash_count // 2)
-                if _SOURCE_FIRST_LINE.match(first_line):
-                    yield first_line + "\n"
-                    buffered = ""
-                    decided = True
-                    wrapped = True
-                    break
-
+        if mode == "undecided":
+            buffered += fragment
+            if not buffered:
+                continue
+            if buffered[0] not in {"'", '"'}:
+                mode = "plain"
                 yield buffered
                 buffered = ""
-                decided = True
-                break
-
-            if not decided:
                 continue
 
-            if not wrapped:
-                if buffered:
-                    yield buffered
+            separator_index = None
+            separator_start = None
+            separator_slashes = 0
+            for index, character in enumerate(buffered):
+                if character != "n":
+                    continue
+                slash_start = index
+                while slash_start > 0 and buffered[slash_start - 1] == "\\":
+                    slash_start -= 1
+                count = index - slash_start
+                if count % 2 == 1:
+                    separator_index = index
+                    separator_start = slash_start
+                    separator_slashes = count
+                    break
+
+            if separator_index is None:
                 continue
 
-            remainder = fragment[position + 1:]
-            fragment = remainder
+            first_line = buffered[1:separator_start]
+            first_line += "\\" * (separator_slashes // 2)
+            if not _SOURCE_FIRST_LINE.match(first_line):
+                mode = "plain"
+                yield buffered
+                buffered = ""
+                continue
 
-        if not wrapped:
+            quote = buffered[0]
+            mode = "wrapped"
+            yield first_line + "\n"
+            buffered = buffered[separator_index + 1:]
+            if not buffered:
+                continue
+            fragment = buffered
+            buffered = ""
+
+        if mode == "plain":
+            if fragment and fragment != buffered:
+                yield fragment
             continue
 
         output = []
-        slash_count = 0
-        closed = False
         for character in fragment:
             if closed:
                 if not character.isspace():
-                    output.append(character)
+                    raise ValueError(
+                        "Unexpected content after serialized source wrapper."
+                    )
                 continue
 
             if character == "\\":
@@ -179,16 +167,16 @@ def unwrap_serialized_source(fragments: Iterable[str]) -> Iterator[str]:
             else:
                 output.append(character)
 
-        if slash_count:
-            output.extend("\\" * slash_count)
         if output:
             yield "".join(output)
 
-    if not decided:
+    if mode == "undecided":
         if buffered:
             yield buffered
-    elif not wrapped and buffered:
-        yield buffered
+    elif mode == "wrapped" and not closed:
+        if slash_count:
+            raise ValueError("Serialized source wrapper ended with an incomplete escape.")
+        raise ValueError("Serialized source wrapper was not closed.")
 
 
 def normalize_escaped_newlines(fragments: Iterable[str]) -> Iterator[str]:
