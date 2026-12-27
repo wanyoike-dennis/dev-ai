@@ -126,6 +126,9 @@ class Computer:
             self.press("home")
             self.press("home")
             self.hotkey("shift", "end")
+            # Remove VS Code's existing auto-indent before applying the
+            # exact indentation from the streamed source line.
+            self.press("backspace")
 
         full_tabs = indentation // self.tab_size
         remaining_spaces = indentation % self.tab_size
