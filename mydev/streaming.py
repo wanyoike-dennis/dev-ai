@@ -7,12 +7,7 @@ _CLOSING_FENCE = re.compile(r"(?:^|\\r?\\n)[ \\t]*```[ \\t]*(?:\\r?\\n)?$")
 
 
 def strip_markdown_fences(fragments: Iterable[str]) -> Iterator[str]:
-    """Remove optional outer Markdown fences without buffering the whole stream.
-
-    The opening line is held until it can be identified. A short tail is held
-    back so a closing fence split across Ollama packets is never typed into
-    the editor. All other source fragments are yielded incrementally.
-    """
+    """Remove optional outer Markdown fences without buffering the whole stream."""
     opening_buffer = ""
     opening_checked = False
     tail = ""
@@ -32,7 +27,6 @@ def strip_markdown_fences(fragments: Iterable[str]) -> Iterator[str]:
             first_line = opening_buffer[:newline.start()]
             remainder = opening_buffer[newline.end():]
             opening_checked = True
-
             if _OPENING_FENCE.fullmatch(first_line):
                 tail = remainder
             else:
