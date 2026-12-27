@@ -87,6 +87,14 @@ def unwrap_serialized_source(fragments: Iterable[str]) -> Iterator[str]:
                 buffered = ""
                 continue
 
+            # A real line break means this is ordinary Python source beginning
+            # with a string literal/docstring, not a serialized outer wrapper.
+            if "\n" in buffered or "\r" in buffered:
+                mode = "plain"
+                yield buffered
+                buffered = ""
+                continue
+
             separator_index = None
             separator_start = None
             separator_slashes = 0
