@@ -136,9 +136,9 @@ class Computer:
                 # column zero, then select the entire auto-indented blank
                 # line. Shift+Home can select nothing on an empty line and
                 # Backspace would then merge it with the previous line.
-                pyautogui.press("home")
-                pyautogui.press("home")
-                pyautogui.hotkey("shift", "end")
+                self.press("home")
+                self.press("home")
+                self.hotkey("shift", "end")
                 # Typing the requested indentation replaces any selected
                 # VS Code auto-indent. Never Backspace here: on an empty line
                 # with no auto-indent, that would merge it into the prior line.
