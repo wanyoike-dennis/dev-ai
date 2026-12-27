@@ -445,11 +445,6 @@ class ProjectInspector:
         if item["important"]:
             score += 3
 
-        if item["extension"] in {
-            ".py", ".js", ".jsx", ".ts", ".tsx",
-        }:
-            score += 1
-
         # Testing requests should favour existing test files.
         if request_tokens.intersection({
             "test", "tests", "testing", "unittest",
