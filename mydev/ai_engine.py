@@ -226,7 +226,7 @@ class AIEngine:
                 )
 
             try:
-                ast.parse(content, filename=path)
+                tree = ast.parse(content, filename=path)
             except SyntaxError as exc:
                 location = (
                     f"line {exc.lineno}"
@@ -238,6 +238,49 @@ class AIEngine:
                     f"contains a syntax error at {location}: "
                     f"{exc.msg}"
                 ) from exc
+
+            # Reject dynamic code execution in newly generated Python.
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id in {"eval", "exec"}
+                ):
+                    raise ValueError(
+                        f"Generated Python file '{path}' uses "
+                        f"unsafe dynamic execution via {node.func.id}(). "
+                        "Use explicit, safe operations instead."
+                    )
+
+            # Control-flow statements that leave a finally block can
+            # suppress active exceptions and produce SyntaxWarnings.
+            def inspect_finally(statements):
+                for statement in statements:
+                    if isinstance(statement, (ast.Break, ast.Continue, ast.Return)):
+                        kind = type(statement).__name__.lower()
+                        raise ValueError(
+                            f"Generated Python file '{path}' contains "
+                            f"'{kind}' inside a finally block. "
+                            "Move control flow outside finally."
+                        )
+                    if isinstance(
+                        statement,
+                        (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda),
+                    ):
+                        continue
+                    for field_name, value in ast.iter_fields(statement):
+                        if field_name == "finalbody":
+                            continue
+                        if isinstance(value, list):
+                            inspect_finally([
+                                child for child in value if isinstance(child, ast.stmt)
+                            ])
+                        elif isinstance(value, ast.stmt):
+                            inspect_finally([value])
+
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Try):
+                    inspect_finally(node.finalbody)
 
     @staticmethod
     def _exclude_target_file_context(project_context, target_path):
@@ -486,6 +529,10 @@ IMPORTANT REQUIREMENTS:
 - Preserve the original requested functionality.
 - Keep imports relevant to the file.
 - Do not introduce unrelated code.
+- Use readable, conventional multi-line formatting.
+- Never use eval() or exec(); use explicit, safe operations.
+- Do not put return, break, or continue statements inside finally blocks.
+- Avoid broad exception handling and ensure interactive loops have a clean exit path.
 - An empty __init__.py is allowed when appropriate.
 
 Return exactly one file using the required JSON structure.
@@ -737,7 +784,16 @@ Requirements:
 - Preserve the project's existing architecture and conventions.
 - Respect the original request and all its constraints.
 - Do not modify secrets, environment files, or unrelated functionality.
-- Use real newline characters.
+- Use real newline characters and conventional, readable multi-line formatting.
+- Prefer short, focused functions and clear variable names.
+- Never compress a complete program or multiple statements onto one line.
+- Avoid unnecessary cleverness, broad exception handling, and dead code.
+- Never use eval() or exec(); implement operations with explicit, safe logic.
+- Do not put return, break, or continue statements inside a finally block.
+- Use finally only for cleanup that must run regardless of success or failure.
+- For arithmetic dispatch, use explicit if/elif branches or a safe operator mapping.
+- Include a clean user exit path when implementing an interactive command-line loop.
+- Ensure generated code is syntactically valid and follows normal language conventions.
 """
 
         request = urllib.request.Request(
