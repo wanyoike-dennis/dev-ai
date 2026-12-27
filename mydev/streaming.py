@@ -2,8 +2,8 @@ import re
 from collections.abc import Iterable, Iterator
 
 
-_OPENING_FENCE = re.compile(r"[ \\t]*```[^\\r\\n]*[ \\t]*")
-_CLOSING_FENCE = re.compile(r"(?:^|\\r?\\n)[ \\t]*```[ \\t]*(?:\\r?\\n)?$")
+_OPENING_FENCE = re.compile(r"[ \t]*\x60{3}[^\r\n]*[ \t]*")
+_CLOSING_FENCE = re.compile(r"(?:^|\r?\n)[ \t]*\x60{3}[ \t]*(?:\r?\n)?$")
 
 
 def strip_markdown_fences(fragments: Iterable[str]) -> Iterator[str]:
@@ -20,7 +20,7 @@ def strip_markdown_fences(fragments: Iterable[str]) -> Iterator[str]:
 
         if not opening_checked:
             opening_buffer += fragment
-            newline = re.search(r"\\r?\\n", opening_buffer)
+            newline = re.search(r"\r?\n", opening_buffer)
             if newline is None:
                 continue
 
@@ -47,7 +47,7 @@ def strip_markdown_fences(fragments: Iterable[str]) -> Iterator[str]:
     closing = _CLOSING_FENCE.search(tail)
     if closing:
         end = closing.start()
-        if tail[end:end + 1] in {"\\n", "\\r"}:
+        if tail[end:end + 1] in {"\n", "\r"}:
             end += 1
         if end:
             yield tail[:end]
