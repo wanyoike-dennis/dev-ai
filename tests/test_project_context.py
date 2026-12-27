@@ -82,7 +82,9 @@ class TestRelevantProjectContext(unittest.TestCase):
 
     def test_unrelated_source_files_are_not_selected_by_extension_alone(self):
         relevant_files = self.inspector.get_relevant_files(
-            "create indentation_test.py with a class and three methods",
+            "Create a Python file named indentation_test.py containing "
+            "a class with three methods, each method containing one "
+            "statement. Include blank lines between methods.",
             refresh_index=True,
         )
 
