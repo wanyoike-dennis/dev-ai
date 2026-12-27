@@ -118,40 +118,24 @@ class Computer:
         indentation, content_position = self.calculate_indentation(line)
 
         if line_index > 0:
-            previous_indent, previous_position = (
-                self.calculate_indentation(previous_line)
-            )
-
-            previous_content = previous_line[previous_position:]
-
-            has_auto_indent = (
-                previous_indent > 0
-                or indentation > 0
-                or previous_content.rstrip().endswith(":")
-            )
-
-            if has_auto_indent:
-                # VS Code Home toggles between the first non-whitespace
-                # character and column zero. Press it twice to guarantee
-                # column zero, then select the entire auto-indented blank
-                # line. Shift+Home can select nothing on an empty line and
-                # Backspace would then merge it with the previous line.
-                self.press("home")
-                self.press("home")
-                self.hotkey("shift", "end")
-                # Typing the requested indentation replaces any selected
-                # VS Code auto-indent. Never Backspace here: on an empty line
-                # with no auto-indent, that would merge it into the prior line.
+            # VS Code may insert indentation automatically after Enter. Its
+            # auto-indent can persist across blank lines, so deciding whether
+            # to clear it from the previous source line is unreliable.
+            # Always select the current line from column zero before applying
+            # the exact indentation supplied by the model.
+            self.press("home")
+            self.press("home")
+            self.hotkey("shift", "end")
 
         full_tabs = indentation // self.tab_size
         remaining_spaces = indentation % self.tab_size
 
         for _ in range(full_tabs):
-            pyautogui.press("tab")
+            self.press("tab")
             self.pause(self.min_tab_delay, self.max_tab_delay)
 
         for _ in range(remaining_spaces):
-            pyautogui.press("space")
+            self.press("space")
             self.pause(self.min_space_delay, self.max_space_delay)
 
         return line[content_position:]
