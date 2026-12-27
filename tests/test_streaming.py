@@ -77,5 +77,34 @@ class TestMarkdownFenceStreaming(unittest.TestCase):
             "print('ready')\n",
         )
 
+
+    def test_converts_double_escaped_line_breaks_incrementally(self):
+        slash = chr(92)
+        fragments = [
+            "def add(a, b):" + slash,
+            slash + "n    return a + b" + slash + slash,
+            "n",
+        ]
+        self.assertEqual(
+            "".join(normalize_escaped_newlines(fragments)),
+            "def add(a, b):\n    return a + b\n",
+        )
+
+    def test_preserves_double_escaped_newlines_inside_python_strings(self):
+        slash = chr(92)
+        source = 'message = "first' + slash + slash + 'nsecond"'
+        self.assertEqual(
+            "".join(normalize_escaped_newlines([source])),
+            source,
+        )
+
+    def test_converts_double_escaped_line_breaks_in_comments(self):
+        slash = chr(92)
+        source = "# generated comment" + slash + slash + "nprint('ready')"
+        self.assertEqual(
+            "".join(normalize_escaped_newlines([source])),
+            "# generated comment\nprint('ready')",
+        )
+
 if __name__ == "__main__":
     unittest.main()
