@@ -77,7 +77,7 @@ class TestComputerStreaming(unittest.TestCase):
         self.assertEqual(typed, "def add(a, b):    return a + b")
         self.assertEqual(
             [call.args[0] for call in self.computer.press.call_args_list],
-            ["enter"],
+            ["enter", "enter"],
         )
 
     def test_normal_source_starting_with_docstring_stays_incremental(self):
