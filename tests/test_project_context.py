@@ -67,6 +67,17 @@ class TestRelevantProjectContext(unittest.TestCase):
 
         self.assertLessEqual(len(context), 500)
 
+    def test_unrelated_source_files_are_not_selected_by_extension_alone(self):
+        relevant_files = self.inspector.get_relevant_files(
+            "create indentation_test.py with a class and three methods",
+            refresh_index=True,
+        )
+
+        selected_paths = {item["path"] for item in relevant_files}
+
+        self.assertNotIn("src/payment_service.py", selected_paths)
+        self.assertNotIn("src/unrelated.py", selected_paths)
+
 
 if __name__ == "__main__":
     unittest.main()
