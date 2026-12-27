@@ -1,5 +1,6 @@
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 
@@ -54,15 +55,17 @@ class TestComputerStreaming(unittest.TestCase):
         )
 
     def test_auto_indent_cleanup_clears_current_line_without_merging_lines(self):
-        with patch.object(computer_module.pyautogui, "press") as press, patch.object(
-            computer_module.pyautogui, "hotkey"
-        ) as hotkey:
+        keyboard = SimpleNamespace(press=MagicMock(), hotkey=MagicMock())
+        with patch.object(computer_module, "pyautogui", keyboard):
             Computer.set_line_indentation(
                 self.computer,
                 "    return value",
                 1,
                 "    if ready:",
             )
+
+        press = keyboard.press
+        hotkey = keyboard.hotkey
 
         self.assertEqual(
             [call.args[0] for call in press.call_args_list[:2]],
