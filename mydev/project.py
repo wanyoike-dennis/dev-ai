@@ -433,7 +433,12 @@ class ProjectInspector:
         if not request_tokens:
             return 0
 
-        path_tokens = self._tokens(item["path"])
+        # File extensions describe the language, not the file's relevance.
+        # Compare request terms against the path without its final suffix.
+        path_without_extension = str(
+            Path(item["path"]).with_suffix("")
+        )
+        path_tokens = self._tokens(path_without_extension)
 
         symbol_tokens = self._tokens(
             " ".join(item["classes"] + item["functions"])
