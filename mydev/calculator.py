@@ -1,6 +1,4 @@
-from typing import Optional
-
-def divide(a: float, b: float) -> Optional[float]:
+def divide(a: float, b: float) -> float:
     if b == 0:
-        return None
+        raise ZeroDivisionError("Cannot divide by zero")
     return a / b
