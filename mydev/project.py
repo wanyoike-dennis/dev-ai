@@ -428,7 +428,15 @@ class ProjectInspector:
     # --------------------------------------------------
 
     def _score_file(self, item, request):
-        request_tokens = self._tokens(request)
+        # A filename mentioned as the requested output is not evidence that
+        # the user wants similarly named project files included as context.
+        request_without_filenames = re.sub(
+            r"(?<![A-Za-z0-9_])(?:[A-Za-z0-9_.-]+[\\/])*"
+            r"[A-Za-z0-9_.-]+\\.[A-Za-z0-9]{1,10}\\b",
+            " ",
+            request,
+        )
+        request_tokens = self._tokens(request_without_filenames)
 
         if not request_tokens:
             return 0
