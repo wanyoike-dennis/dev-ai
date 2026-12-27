@@ -413,9 +413,13 @@ class ProjectInspector:
         if not text:
             return set()
 
+        # Match natural-language terms against snake_case and camelCase
+        # file names and symbols without treating underscores as token content.
+        normalized = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
+
         return {
             token.lower()
-            for token in re.findall(r"[A-Za-z0-9_]+", text)
+            for token in re.findall(r"[A-Za-z0-9]+", normalized)
             if len(token) > 1
         }
 
