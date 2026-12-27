@@ -271,7 +271,149 @@ IMPORTANT:
     return ai.propose_changes(repair_instruction, project_context)
 
 
-def run_development_agent(ai, inspector, file_manager, terminal, instruction):
+def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, protected_paths):
+    """Generate each planned file as an Ollama stream and type it into VS Code."""
+    print("\nMyDev AI is analysing your project...")
+    project_context = inspector.get_relevant_context(
+        instruction,
+        refresh_index=True,
+    )
+    print("Preparing a file plan...")
+    plan = ai.plan_changes(instruction, project_context)
+
+    print("\nDEVELOPMENT PLAN")
+    print("=" * 60)
+    print(plan["summary"])
+    print("=" * 60)
+
+    if not plan["files"]:
+        print("\nNo file changes were proposed.")
+        return {"applied": 0, "rejected": 0, "skipped": 0}
+
+    print(f"\nFiles to generate live: {len(plan['files'])}")
+    applied = 0
+    rejected = 0
+    skipped = 0
+
+    for index, change in enumerate(plan["files"], start=1):
+        path = change["path"]
+        if is_protected_path(path, protected_paths):
+            print(f"Blocked: {path} is protected by your original instruction.")
+            skipped += 1
+            continue
+
+        try:
+            action = file_manager.get_write_action(path)
+            if action != change["action"]:
+                print(
+                    f"Reconciling file state: {change['action'].upper()} "
+                    f"-> {action.upper()}"
+                )
+            validation = file_manager.validate_write(path, action)
+        except (ValueError, OSError, RuntimeError) as exc:
+            print(f"Cannot prepare {path}: {exc}")
+            skipped += 1
+            continue
+
+        print("\n" + "=" * 60)
+        print(f"LIVE FILE {index} OF {len(plan['files'])}")
+        print("=" * 60)
+        print(f"Action: {action.upper()}")
+        print(f"File: {path}")
+        if change.get("reason"):
+            print(f"Reason: {change['reason']}")
+        if action == "replace":
+            print("The existing file will be backed up before it is saved.")
+            print("Save any unsaved edits in this VS Code tab before continuing.")
+
+        if not confirm(f"Start live generation for {path}?"):
+            print("File generation rejected.")
+            rejected += 1
+            continue
+
+        try:
+            computer.prepare_file_for_stream(path, exists=(action == "replace"))
+            fragments = []
+
+            def capture_stream():
+                for fragment in ai.stream_file_content(
+                    instruction,
+                    project_context,
+                    {
+                        "path": path,
+                        "action": action,
+                        "reason": change.get("reason", ""),
+                    },
+                ):
+                    fragments.append(fragment)
+                    yield fragment
+
+            print("\nStreaming source code into VS Code. Keep the editor focused.")
+            computer.type_code_stream(capture_stream())
+            streamed_content = "".join(fragments)
+            content = ai._clean_generated_content(streamed_content, path)
+
+            if not content.strip() and Path(path).name != "__init__.py":
+                raise RuntimeError("The AI generated an empty file.")
+            if content != streamed_content:
+                raise RuntimeError(
+                    "The streamed text needed cleanup (for example Markdown fences "
+                    "or surrounding whitespace). It was left unsaved."
+                )
+
+            ai._validate_generated_content(path, content)
+
+            if action == "replace":
+                saved_path = file_manager.write_file(
+                    validation["path"],
+                    content,
+                    allow_overwrite=True,
+                    expected_action="replace",
+                )
+                computer.save_current_file()
+                if file_manager.read_file(path) != content:
+                    file_manager.write_file(
+                        validation["path"],
+                        content,
+                        allow_overwrite=True,
+                        expected_action="replace",
+                    )
+                    print(
+                        "The editor altered the streamed text while saving. "
+                        "The validated source was restored on disk; reload this tab."
+                    )
+            else:
+                target = (file_manager.get_workspace() / path).resolve()
+                computer.save_new_file(target)
+                if not target.is_file():
+                    raise RuntimeError(
+                        "VS Code did not create the approved file. "
+                        "The streamed editor contents remain unsaved."
+                    )
+                if file_manager.read_file(path) != content:
+                    raise RuntimeError(
+                        "The saved file does not match the streamed source. "
+                        "Review the editor and save the intended contents manually."
+                    )
+                saved_path = str(target.relative_to(file_manager.get_workspace()))
+
+            print(f"\nSaved successfully: {saved_path}")
+            if file_manager.last_backup:
+                print(f"Previous version backed up to: {file_manager.last_backup}")
+            applied += 1
+
+        except (ValueError, OSError, RuntimeError) as exc:
+            print(f"\nCould not complete live generation for {path}: {exc}")
+            print(
+                "Any partially typed code is still unsaved in VS Code. "
+                "Review it and discard the unsaved editor contents if needed."
+            )
+            skipped += 1
+
+    return {"applied": applied, "rejected": rejected, "skipped": skipped}
+
+
+def run_development_agent(ai, inspector, file_manager, terminal, computer, instruction):
     if inspector.get_workspace() is None:
         print("Select a workspace first.")
         return
@@ -280,24 +422,14 @@ def run_development_agent(ai, inspector, file_manager, terminal, instruction):
     if protected_paths:
         print("\nProtected files from your request: " + ", ".join(sorted(protected_paths)))
 
-    print("\nMyDev AI is analysing your project...")
-    project_context = inspector.get_relevant_context(
+    application = stream_and_apply_plan(
+        ai,
+        inspector,
+        file_manager,
+        computer,
         instruction,
-        refresh_index=True,
+        protected_paths,
     )
-    print("Preparing a development plan...")
-    proposal = ai.propose_changes(instruction, project_context)
-
-    print("\nDEVELOPMENT PLAN")
-    print("=" * 60)
-    print(proposal["summary"])
-    print("=" * 60)
-    if not proposal["changes"]:
-        print("\nNo file changes were proposed.")
-        return
-
-    print(f"\nProposed files: {len(proposal['changes'])}")
-    application = apply_proposal(proposal, file_manager, protected_paths)
     print("\nDEVELOPMENT SUMMARY")
     print("-" * 60)
     print(f"Applied:  {application['applied']}")
@@ -492,7 +624,7 @@ def main():
                     continue
                 if ai is None:
                     ai = AIEngine()
-                run_development_agent(ai, inspector, file_manager, terminal, argument)
+                run_development_agent(ai, inspector, file_manager, terminal, computer, argument)
 
             elif command == "reset":
                 if ai is not None:
