@@ -18,7 +18,7 @@ class FakeStreamingResponse:
 
     def __iter__(self):
         for packet in self.packets:
-            yield (json.dumps(packet) + "\\n").encode("utf-8")
+            yield (json.dumps(packet) + "\n").encode("utf-8")
 
 
 class TestAIEngineStreaming(unittest.TestCase):
@@ -59,8 +59,8 @@ class TestAIEngineStreaming(unittest.TestCase):
 
     def test_stream_file_content_yields_incremental_ollama_fragments(self):
         response = FakeStreamingResponse([
-            {"message": {"content": "def answer():\\n"}},
-            {"message": {"content": "    return 42\\n"}, "done": False},
+            {"message": {"content": "def answer():\n"}},
+            {"message": {"content": "    return 42\n"}, "done": False},
             {"message": {}, "done": True},
         ])
 
@@ -77,7 +77,7 @@ class TestAIEngineStreaming(unittest.TestCase):
 
         self.assertEqual(
             fragments,
-            ["def answer():\\n", "    return 42\\n"],
+            ["def answer():\n", "    return 42\n"],
         )
 
 
