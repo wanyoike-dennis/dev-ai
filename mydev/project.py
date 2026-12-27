@@ -43,6 +43,17 @@ MAX_FILE_SIZE = 300_000
 MAX_INDEX_FILES = 500
 MAX_CONTEXT_CHARACTERS = 24_000
 
+# These words describe the shape of a coding task rather than the project
+# domain. Matching them against declarations pulls unrelated classes and
+# helper methods into context for otherwise standalone file-generation tasks.
+GENERIC_RELEVANCE_TERMS = {
+    "blank", "class", "classes", "containing", "contains", "create",
+    "created", "creating", "each", "file", "files", "function",
+    "functions", "include", "includes", "including", "line", "lines",
+    "method", "methods", "name", "named", "new", "one", "python",
+    "statement", "statements", "three", "two", "with", "between",
+}
+
 
 class ProjectInspector:
 
@@ -435,7 +446,10 @@ class ProjectInspector:
             " ",
             request,
         )
-        request_tokens = self._tokens(request_without_filenames)
+        request_tokens = (
+            self._tokens(request_without_filenames)
+            - GENERIC_RELEVANCE_TERMS
+        )
 
         if not request_tokens:
             return 0
