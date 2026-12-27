@@ -432,7 +432,7 @@ class ProjectInspector:
         # the user wants similarly named project files included as context.
         request_without_filenames = re.sub(
             r"(?<![A-Za-z0-9_])(?:[A-Za-z0-9_.-]+[\\/])*"
-            r"[A-Za-z0-9_.-]+\\.[A-Za-z0-9]{1,10}\\b",
+            r"[A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,10}\b",
             " ",
             request,
         )
