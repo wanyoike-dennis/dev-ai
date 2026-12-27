@@ -14,7 +14,6 @@ class TestMarkdownFenceStreaming(unittest.TestCase):
             "``",
             "`",
         ]
-
         self.assertEqual(
             "".join(strip_markdown_fences(fragments)),
             "def add(a, b):\\n    return a + b\\n",
@@ -22,7 +21,6 @@ class TestMarkdownFenceStreaming(unittest.TestCase):
 
     def test_preserves_unfenced_source_incrementally(self):
         fragments = ["def add(a, b):\\n", "    return a + b\\n"]
-
         self.assertEqual(
             "".join(strip_markdown_fences(fragments)),
             "def add(a, b):\\n    return a + b\\n",
@@ -30,7 +28,6 @@ class TestMarkdownFenceStreaming(unittest.TestCase):
 
     def test_strips_fence_without_language_label(self):
         fragments = ["```\\nprint('hello')\\n```\\n"]
-
         self.assertEqual(
             "".join(strip_markdown_fences(fragments)),
             "print('hello')\\n",
