@@ -336,6 +336,11 @@ def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, pr
             continue
 
         try:
+            file_manager.last_backup = None
+            if action == "create":
+                target_directory = (file_manager.get_workspace() / path).resolve().parent
+                target_directory.mkdir(parents=True, exist_ok=True)
+
             computer.prepare_file_for_stream(path, exists=(action == "replace"))
             fragments = []
 
@@ -411,7 +416,7 @@ def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, pr
                     saved_path = str(target.relative_to(file_manager.get_workspace()))
 
             print(f"\nSaved successfully: {saved_path}")
-            if file_manager.last_backup:
+            if action == "replace" and file_manager.last_backup:
                 print(f"Previous version backed up to: {file_manager.last_backup}")
             applied += 1
 
