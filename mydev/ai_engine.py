@@ -534,7 +534,7 @@ Use the exact same path and action as the original file.
 
             user_message = (
                 "PROJECT CONTEXT:\n"
-                f"{project_context[:10000]}\n\n"
+                f"{project_context[:24000]}\n\n"
                 "USER REQUEST:\n"
                 f"{user_message}"
             )
@@ -600,7 +600,7 @@ Use the exact same path and action as the original file.
 
         user_message = (
             "PROJECT CONTEXT:\n"
-            f"{project_context[:10000]}\n\n"
+            f"{project_context[:24000]}\n\n"
             "DEVELOPMENT REQUEST:\n"
             f"{prompt.strip()}\n\n"
             f"{CHANGE_FORMAT_INSTRUCTIONS}"
