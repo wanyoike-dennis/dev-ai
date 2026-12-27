@@ -1,5 +1,6 @@
 import pyautogui
 import re
+from pathlib import Path
 
 from mydev.ai_engine import AIEngine
 from mydev.computer import Computer
@@ -351,14 +352,14 @@ def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, pr
             print("\nStreaming source code into VS Code. Keep the editor focused.")
             computer.type_code_stream(capture_stream())
             streamed_content = "".join(fragments)
-            content = ai._clean_generated_content(streamed_content, path)
+            content = streamed_content
 
             if not content.strip() and Path(path).name != "__init__.py":
                 raise RuntimeError("The AI generated an empty file.")
-            if content != streamed_content:
+            if content.lstrip().startswith("```") or content.rstrip().endswith("```"):
                 raise RuntimeError(
-                    "The streamed text needed cleanup (for example Markdown fences "
-                    "or surrounding whitespace). It was left unsaved."
+                    "The AI returned Markdown fences instead of source code. "
+                    "The streamed editor contents were left unsaved."
                 )
 
             ai._validate_generated_content(path, content)
@@ -391,11 +392,20 @@ def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, pr
                         "The streamed editor contents remain unsaved."
                     )
                 if file_manager.read_file(path) != content:
-                    raise RuntimeError(
-                        "The saved file does not match the streamed source. "
-                        "Review the editor and save the intended contents manually."
+                    # Preserve the exact validated stream even if VS Code applies
+                    # an editor transformation during Save As.
+                    saved_path = file_manager.write_file(
+                        validation["path"],
+                        content,
+                        allow_overwrite=True,
+                        expected_action="replace",
                     )
-                saved_path = str(target.relative_to(file_manager.get_workspace()))
+                    print(
+                        "The editor changed the text during Save As. "
+                        "The exact validated source was restored on disk; reload this tab."
+                    )
+                else:
+                    saved_path = str(target.relative_to(file_manager.get_workspace()))
 
             print(f"\nSaved successfully: {saved_path}")
             if file_manager.last_backup:
