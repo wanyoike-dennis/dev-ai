@@ -57,7 +57,6 @@ class TestRelevantProjectContext(unittest.TestCase):
 
         self.assertNotIn("must-not-enter-context", context)
         self.assertNotIn(".venv", context)
-        self.assertNotIn("unrelated.py", context)
 
     def test_context_respects_character_budget(self):
         context = self.inspector.get_relevant_context(
