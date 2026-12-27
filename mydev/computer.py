@@ -40,21 +40,32 @@ class Computer:
     def pause(self, minimum, maximum):
         time.sleep(random.uniform(minimum, maximum))
 
-    def focus_vscode(self):
-        windows = pygetwindow.getAllWindows()
+    def focus_vscode(self, workspace=None):
+        windows = [
+            window for window in pygetwindow.getAllWindows()
+            if "visual studio code" in window.title.lower()
+        ]
 
-        for window in windows:
-            if "visual studio code" in window.title.lower():
-                if window.isMinimized:
-                    window.restore()
+        if workspace is not None:
+            workspace_name = Path(workspace).name.lower()
+            matching = [
+                window for window in windows
+                if workspace_name in window.title.lower()
+            ]
+            if matching:
+                windows = matching
 
-                window.activate()
-                time.sleep(1)
+        if windows:
+            window = windows[0]
+            if window.isMinimized:
+                window.restore()
 
-                pyautogui.hotkey("ctrl", "1")
-                time.sleep(0.5)
+            window.activate()
+            time.sleep(1)
 
-                return True
+            pyautogui.hotkey("ctrl", "1")
+            time.sleep(0.5)
+            return True
 
         print("VS Code window not found.")
         return False
@@ -168,9 +179,9 @@ class Computer:
 
         print("Typing completed. File saved.")
 
-    def prepare_file_for_stream(self, relative_path, exists):
-        """Open the intended VS Code file (or a new editor) before live typing."""
-        if not self.focus_vscode():
+    def prepare_file_for_stream(self, relative_path, exists, workspace=None):
+        """Open the intended file in the VS Code window for the selected workspace."""
+        if not self.focus_vscode(workspace=workspace):
             raise RuntimeError("VS Code could not be focused.")
 
         if exists:
@@ -225,7 +236,7 @@ class Computer:
         )
         for character in content:
             self.type_character(character)
-        pyautogui.press("enter")
+        self.press("enter")
         self.pause(self.min_line_delay, self.max_line_delay)
 
     def type_code_stream(self, chunks):
