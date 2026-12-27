@@ -29,7 +29,7 @@ class TestComputerStreaming(unittest.TestCase):
     def test_types_fragments_as_lines_arrive(self):
         with patch("mydev.computer.pyautogui.press") as press:
             self.computer.type_code_stream(
-                ["first", "\\nsec", "ond\\r", "\\nthird"]
+                ["first", "\nsec", "ond\r", "\nthird"]
             )
 
         typed = "".join(
