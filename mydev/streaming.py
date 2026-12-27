@@ -123,13 +123,19 @@ def normalize_escaped_newlines(fragments: Iterable[str]) -> Iterator[str]:
 
             if in_comment:
                 if character == "\\":
-                    if position + 1 >= len(buffer):
+                    slash_end = position
+                    while slash_end < len(buffer) and buffer[slash_end] == "\\":
+                        slash_end += 1
+                    if slash_end == len(buffer):
                         break
-                    if buffer[position + 1] == "n":
+                    if buffer[slash_end] == "n":
                         output.append("\n")
-                        position += 2
+                        position = slash_end + 1
                         in_comment = False
                         continue
+                    output.extend(buffer[position:slash_end])
+                    position = slash_end
+                    continue
                 output.append(character)
                 position += 1
                 if character in "\r\n":
@@ -143,14 +149,17 @@ def normalize_escaped_newlines(fragments: Iterable[str]) -> Iterator[str]:
                 continue
 
             if character == "\\":
-                if position + 1 >= len(buffer):
+                slash_end = position
+                while slash_end < len(buffer) and buffer[slash_end] == "\\":
+                    slash_end += 1
+                if slash_end == len(buffer):
                     break
-                if buffer[position + 1] == "n":
+                if buffer[slash_end] == "n":
                     output.append("\n")
-                    position += 2
+                    position = slash_end + 1
                 else:
-                    output.append(character)
-                    position += 1
+                    output.extend(buffer[position:slash_end])
+                    position = slash_end
                 continue
 
             if character in {"'", '"'}:
