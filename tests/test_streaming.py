@@ -1,6 +1,6 @@
 import unittest
 
-from mydev.streaming import normalize_escaped_newlines, strip_markdown_fences
+from mydev.streaming import normalize_escaped_newlines, strip_markdown_fences, unwrap_serialized_source
 
 
 class TestMarkdownFenceStreaming(unittest.TestCase):
@@ -104,6 +104,28 @@ class TestMarkdownFenceStreaming(unittest.TestCase):
         self.assertEqual(
             "".join(normalize_escaped_newlines([source])),
             "# generated comment\nprint('ready')",
+        )
+
+
+    def test_unwraps_json_serialized_python_source_incrementally(self):
+        slash = chr(92)
+        fragments = [
+            '"def add(a, b):' + slash,
+            'n    message = ' + slash + '"ready' + slash + slash + 'nnow' + slash + '"' + slash,
+            'n    return a + b' + slash + 'n"',
+        ]
+        decoded = unwrap_serialized_source(normalize_escaped_newlines(fragments))
+        self.assertEqual(
+            "".join(decoded),
+            'def add(a, b):\n    message = "ready' + slash + 'nnow"\n    return a + b\n',
+        )
+
+    def test_does_not_unwrap_an_ordinary_python_string_literal(self):
+        slash = chr(92)
+        source = '"hello' + slash + 'nworld"'
+        self.assertEqual(
+            "".join(unwrap_serialized_source([source])),
+            source,
         )
 
 if __name__ == "__main__":
