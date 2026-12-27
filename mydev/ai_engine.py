@@ -620,10 +620,10 @@ Rules:
                 {
                     "role": "user",
                     "content": (
-                        "PROJECT CONTEXT:\\n"
-                        f"{project_context[:24000]}\\n\\n"
-                        "DEVELOPMENT REQUEST:\\n"
-                        f"{prompt.strip()}\\n\\n"
+                        "PROJECT CONTEXT:\n"
+                        f"{project_context[:24000]}\n\n"
+                        "DEVELOPMENT REQUEST:\n"
+                        f"{prompt.strip()}\n\n"
                         f"{plan_instructions}"
                     ),
                 },
