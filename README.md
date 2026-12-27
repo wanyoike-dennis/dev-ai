@@ -69,7 +69,11 @@ mydev> ask explain how authentication works
 mydev> develop add input validation to the registration form
 ```
 
-The `develop` workflow analyses relevant project files, generates a plan and complete-file proposals, and asks for approval before saving. Replacements are backed up under `.mydev_backups/`. After changes are applied, MyDev AI offers detected tests/build checks and asks before executing them.
+The `develop` workflow analyses relevant project files, asks the model for a file plan, and then streams each approved file's source directly from Ollama into the VS Code editor. You can watch the code appear progressively at the existing slow typing pace. MyDev AI does not generate the complete source file first and paste it afterward.
+
+Each file requires approval before typing begins. Existing files are backed up under `.mydev_backups/` before they are replaced. New files are saved through VS Code's Save As flow. Generated Python is syntax-checked before it is saved. If generation or validation fails, any partial editor contents are left unsaved for review. Automatic repair uses the same live-streaming workflow. After changes are applied, MyDev AI offers detected tests/build checks and asks before executing them.
+
+Keep VS Code open with the selected project loaded. For an existing file, save any unsaved editor changes before approving replacement. Keep the target editor visible while MyDev AI types; the configured character, punctuation, symbol, whitespace, and line delays are unchanged.
 
 ## Desktop typing
 
