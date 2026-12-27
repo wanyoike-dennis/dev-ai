@@ -20,6 +20,14 @@ class TestRelevantProjectContext(unittest.TestCase):
             "        return amount\n",
             encoding="utf-8",
         )
+        (self.workspace / "src" / "file_manager.py").write_text(
+            "class FileManager:\n"
+            "    def create_file(self, path):\n"
+            "        return path\n"
+            "    def write_file(self, path, content):\n"
+            "        return content\n",
+            encoding="utf-8",
+        )
         (self.workspace / "src" / "unrelated.py").write_text(
             "def render_calendar():\n"
             "    return []\n",
@@ -80,20 +88,35 @@ class TestRelevantProjectContext(unittest.TestCase):
 
         self.assertLessEqual(len(context), 500)
 
-    def test_unrelated_source_files_are_not_selected_by_extension_alone(self):
-        relevant_files = self.inspector.get_relevant_files(
+    def test_structural_words_do_not_select_unrelated_implementation_files(self):
+        request = (
             "Create a Python file named indentation_test.py containing "
             "a class with three methods, each method containing one "
-            "statement. Include blank lines between methods.",
+            "statement. Include blank lines between methods."
+        )
+
+        relevant_files = self.inspector.get_relevant_files(
+            request,
             refresh_index=True,
         )
 
         selected_paths = {item["path"] for item in relevant_files}
 
+        self.assertNotIn("src/file_manager.py", selected_paths)
         self.assertNotIn("src/payment_service.py", selected_paths)
         self.assertNotIn("src/unrelated.py", selected_paths)
         self.assertNotIn("tests/test_indentation.py", selected_paths)
         self.assertNotIn("tests/test_payment_service.py", selected_paths)
+
+    def test_project_specific_request_still_selects_named_implementation(self):
+        relevant_files = self.inspector.get_relevant_files(
+            "update file manager write_file behaviour",
+            refresh_index=True,
+        )
+
+        selected_paths = {item["path"] for item in relevant_files}
+
+        self.assertIn("src/file_manager.py", selected_paths)
 
     def test_explicit_testing_request_includes_relevant_test_file(self):
         relevant_files = self.inspector.get_relevant_files(
