@@ -239,6 +239,32 @@ class AIEngine:
                     f"{exc.msg}"
                 ) from exc
 
+            # A complete source file accidentally returned as one quoted
+            # string is valid Python syntax, but would type every escaped
+            # line separator literally into a single editor line.
+            if (
+                len(tree.body) == 1
+                and isinstance(tree.body[0], ast.Expr)
+                and isinstance(tree.body[0].value, ast.Constant)
+                and isinstance(tree.body[0].value.value, str)
+            ):
+                serialized = tree.body[0].value.value
+                if (
+                    "\n" in serialized
+                    and re.match(
+                        r"^\\s*(?:#|from\\s|import\\s|"
+                        r"(?:async\\s+)?def\\s|class\\s|@|"
+                        r"if\\s|for\\s|while\\s|print\\s*\\(|"
+                        r"[A-Za-z_]\\w*\\s*=)",
+                        serialized,
+                    )
+                ):
+                    raise ValueError(
+                        f"Generated Python file '{path}' contains the entire "
+                        "source serialized as a string literal. The stream "
+                        "must contain source code, not a quoted representation."
+                    )
+
             # Reject dynamic code execution in newly generated Python.
             for node in ast.walk(tree):
                 if (
