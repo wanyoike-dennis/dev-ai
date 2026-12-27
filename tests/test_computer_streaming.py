@@ -58,8 +58,8 @@ class TestComputerStreaming(unittest.TestCase):
         Computer.set_line_indentation(
             self.computer,
             "    return value",
-            1,
-            "    if ready:",
+            2,
+            "",
         )
 
         press = self.computer.press
