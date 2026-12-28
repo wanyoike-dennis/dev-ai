@@ -5,6 +5,27 @@ from mydev.ai_engine import AIEngine
 
 class TestGeneratedPythonQuality(unittest.TestCase):
 
+    def test_rejects_tabs_in_python_indentation(self):
+        source = "def run():\\n\\treturn 1\\n"
+        with self.assertRaisesRegex(ValueError, "uses a tab for indentation"):
+            AIEngine._validate_generated_content("sample.py", source)
+
+    def test_rejects_non_four_space_python_indentation(self):
+        source = "def run():\\n  return 1\\n"
+        with self.assertRaisesRegex(ValueError, "four spaces per indentation level"):
+            AIEngine._validate_generated_content("sample.py", source)
+
+    def test_accepts_consistent_four_space_indentation(self):
+        source = (
+            "def run():\\n"
+            "    if True:\\n"
+            "        return 1\\n"
+            "    return 0\\n"
+        )
+        self.assertIsNone(
+            AIEngine._validate_generated_content("sample.py", source)
+        )
+
     def test_rejects_eval_for_dynamic_execution(self):
         source = """
 def calculate(left, right, operation):
