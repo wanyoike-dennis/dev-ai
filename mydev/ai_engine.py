@@ -225,6 +225,22 @@ class AIEngine:
                     "Retry generation after clearing stale plan content."
                 )
 
+            # Keep Python indentation deterministic before any source is
+            # streamed into the editor or persisted to disk. AST parsing alone
+            # accepts tabs and several non-standard indentation widths.
+            for line_number, line in enumerate(content.splitlines(), start=1):
+                leading = line[:len(line) - len(line.lstrip(" \\t"))]
+                if "\\t" in leading:
+                    raise ValueError(
+                        f"Generated Python file '{path}' uses a tab for indentation "
+                        f"on line {line_number}. Use four spaces per indentation level."
+                    )
+                if len(leading) % 4:
+                    raise ValueError(
+                        f"Generated Python file '{path}' has inconsistent indentation "
+                        f"on line {line_number}. Use four spaces per indentation level."
+                    )
+
             try:
                 tree = ast.parse(content, filename=path)
             except SyntaxError as exc:
@@ -556,6 +572,12 @@ IMPORTANT REQUIREMENTS:
 - Keep imports relevant to the file.
 - Do not introduce unrelated code.
 - Use readable, conventional multi-line formatting.
+- Indentation is mandatory: use spaces only, never tabs.
+- In Python files, use exactly four spaces for each block indentation level.
+- In every language, indentation must follow actual syntax/block nesting, not the previous line's leading whitespace.
+- Never progressively add indentation to successive statements unless each statement opens a genuinely deeper nested block.
+- Align sibling statements at exactly the same indentation column and return to the parent level when a block ends.
+- Do not use staircase, drifting, or cumulative indentation.
 - Never use eval() or exec(); use explicit, safe operations.
 - Do not put return, break, or continue statements inside finally blocks.
 - Avoid broad exception handling and ensure interactive loops have a clean exit path.
@@ -811,6 +833,13 @@ Requirements:
 - Respect the original request and all its constraints.
 - Do not modify secrets, environment files, or unrelated functionality.
 - Use real newline characters and conventional, readable multi-line formatting.
+- Indentation is mandatory: use spaces only, never tabs.
+- In Python files, use exactly four spaces for each block indentation level.
+- In every language, indentation must follow the actual syntax/block nesting, not the previous line's leading whitespace.
+- Never progressively add indentation to successive statements unless each statement opens a genuinely deeper nested block.
+- When a block ends, return to the indentation level of its parent immediately.
+- Keep sibling statements aligned at exactly the same indentation column.
+- Do not use staircase, drifting, or cumulative indentation.
 - Prefer short, focused functions and clear variable names.
 - Never compress a complete program or multiple statements onto one line.
 - Avoid unnecessary cleverness, broad exception handling, and dead code.
