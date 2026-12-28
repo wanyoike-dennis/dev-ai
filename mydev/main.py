@@ -417,6 +417,8 @@ def stream_and_apply_plan(
             file_manager.last_backup = None
             if action == "create":
                 file_manager.create_empty_file(path)
+            else:
+                file_manager.backup_file(path)
 
             computer.prepare_file_for_stream(
                 path,
@@ -457,27 +459,19 @@ def stream_and_apply_plan(
 
             ai._validate_generated_content(path, content)
 
-            # Both new and existing targets now have a verified, exact editor path.
-            # The approved new-file placeholder is replaced only after source validation.
-            saved_path = file_manager.write_file(
-                validation["path"],
-                content,
-                allow_overwrite=True,
-                expected_action="replace",
-            )
+            # VS Code is the sole writer after live typing. Writing the same
+            # content through FileManager here would replace the file behind
+            # the editor buffer and trigger VS Code's external-change warning.
             computer.save_current_file()
-            if file_manager.read_file(path) != content:
-                file_manager.write_file(
-                    validation["path"],
-                    content,
-                    allow_overwrite=True,
-                    expected_action="replace",
-                )
-                print(
-                    "The editor altered the streamed text while saving. "
-                    "The validated source was restored on disk; reload this tab."
+            saved_content = file_manager.read_file(path)
+            if saved_content != content:
+                raise RuntimeError(
+                    "VS Code did not save the exact generated source. "
+                    "The on-disk file was not overwritten by MyDev; "
+                    "review the editor's save/conflict notification."
                 )
 
+            saved_path = validation["path"]
             print(f"\nSaved successfully: {saved_path}")
             if action == "replace" and file_manager.last_backup:
                 print(f"Previous version backed up to: {file_manager.last_backup}")
