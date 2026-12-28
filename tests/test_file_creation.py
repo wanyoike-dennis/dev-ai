@@ -1,0 +1,42 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from mydev.file_manager import FileManager
+
+
+class TestFileCreation(unittest.TestCase):
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.workspace = Path(self.temporary.name)
+        self.manager = FileManager()
+        self.manager.set_workspace(self.workspace)
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def test_creates_empty_file_at_approved_workspace_path(self):
+        saved = self.manager.create_empty_file("src/new_module.py")
+        target = self.workspace / "src" / "new_module.py"
+
+        self.assertEqual(saved, "src/new_module.py")
+        self.assertTrue(target.is_file())
+        self.assertEqual(target.read_text(encoding="utf-8"), "")
+
+    def test_refuses_to_overwrite_a_file_during_placeholder_creation(self):
+        target = self.workspace / "existing.py"
+        target.write_text("keep this", encoding="utf-8")
+
+        with self.assertRaises(FileExistsError):
+            self.manager.create_empty_file("existing.py")
+
+        self.assertEqual(target.read_text(encoding="utf-8"), "keep this")
+
+    def test_rejects_paths_outside_workspace(self):
+        with self.assertRaises(ValueError):
+            self.manager.create_empty_file("../outside.py")
+
+
+if __name__ == "__main__":
+    unittest.main()
