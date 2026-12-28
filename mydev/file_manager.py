@@ -123,6 +123,14 @@ class FileManager:
             )
         return str(target.relative_to(self.workspace))
 
+    def remove_empty_file(self, relative_path):
+        """Remove only an empty placeholder created for an unsuccessful generation."""
+        target = self._resolve_path(relative_path)
+        if target.is_file() and target.stat().st_size == 0:
+            target.unlink()
+            return True
+        return False
+
     def validate_write(self, relative_path, action):
         if action not in {"create", "replace"}:
             raise ValueError("Write action must be create or replace.")
