@@ -44,6 +44,19 @@ class TestFileCreation(unittest.TestCase):
         self.assertFalse(self.manager.remove_empty_file("nonempty.py"))
         self.assertEqual(target.read_text(encoding="utf-8"), "preserve this")
 
+    def test_backup_file_preserves_original_without_replacing_it(self):
+        target = self.workspace / "existing.py"
+        original = "def original():\n    return True\n"
+        target.write_text(original, encoding="utf-8")
+
+        backup_path = self.manager.backup_file("existing.py")
+
+        self.assertEqual(target.read_text(encoding="utf-8"), original)
+        self.assertIsNotNone(backup_path)
+        backup = self.workspace / backup_path
+        self.assertTrue(backup.is_file())
+        self.assertEqual(backup.read_text(encoding="utf-8"), original)
+
     def test_rejects_paths_outside_workspace(self):
         with self.assertRaises(ValueError):
             self.manager.create_empty_file("../outside.py")
