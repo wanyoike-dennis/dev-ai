@@ -5,9 +5,11 @@ on:
     branches:
       - main
       - feature/live-coding-agent-improvements
+      - feature/reliable-live-file-targeting
   pull_request:
     branches:
       - main
+      - feature/live-coding-agent-improvements
 
 jobs:
   unittest:
