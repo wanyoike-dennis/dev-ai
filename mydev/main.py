@@ -226,8 +226,54 @@ def run_checks(terminal, selected_checks=None):
     return results
 
 
+def identify_failed_source_paths(output, workspace):
+    """Resolve source paths named by compiler and Python syntax tracebacks."""
+    workspace = Path(workspace).resolve()
+    candidates = re.findall(
+        r"Error compiling ['\"]([^'\"]+)['\"]",
+        output,
+        flags=re.IGNORECASE,
+    )
+
+    if not candidates and re.search(r"(?:SyntaxError|IndentationError|TabError)", output):
+        traceback_files = re.findall(
+            r'File ["\']([^"\']+)["\'], line \d+',
+            output,
+        )
+        if traceback_files:
+            # The final frame immediately associated with a syntax error is
+            # the source Python could not compile, not the importing test.
+            candidates = [traceback_files[-1]]
+
+    resolved = []
+    for candidate in candidates:
+        path = Path(candidate)
+        if path.is_absolute():
+            try:
+                relative = path.resolve().relative_to(workspace)
+            except (OSError, ValueError):
+                continue
+        else:
+            relative = Path(str(candidate).replace("\\", "/"))
+        normalized = relative.as_posix()
+        if normalized.startswith("../") or normalized == "..":
+            continue
+        target = (workspace / relative).resolve()
+        try:
+            target.relative_to(workspace)
+        except ValueError:
+            continue
+        if target.is_file() and normalized not in resolved:
+            resolved.append(normalized)
+    return resolved
+
+
 def repair_failed_check(ai, inspector, file_manager, computer, failed_check, attempt, original_instruction, protected_paths):
     print("\nMyDev AI is analysing the verification failure...")
+    failed_paths = identify_failed_source_paths(
+        failed_check["output"],
+        file_manager.get_workspace(),
+    )
     repair_instruction = f"""
 The project has a failed automated verification.
 
@@ -249,6 +295,9 @@ ORIGINAL USER REQUEST:
 FILES THE USER EXPLICITLY PROHIBITED FROM CHANGING:
 {", ".join(sorted(protected_paths)) if protected_paths else "None explicitly identified"}
 
+FILES DIRECTLY IDENTIFIED BY THE VERIFICATION ERROR:
+{", ".join(failed_paths) if failed_paths else "No source path could be identified automatically."}
+
 TASK:
 Analyse the failure and propose the smallest necessary code correction.
 
@@ -258,6 +307,8 @@ IMPORTANT:
 - Preserve existing working functionality.
 - The original user request and all its constraints remain binding during repair.
 - NEVER propose changes to any file listed as protected above.
+- When a failing source path is listed above, propose changes ONLY to those exact paths.
+- Do not replace a test file merely because it imports the file that actually failed to compile.
 - Fix test expectations when they conflict with the existing implementation contract; do not change production code merely to satisfy an incorrect test expectation.
 - Do not modify environment files or secrets.
 - Do not delete files.
@@ -273,10 +324,14 @@ IMPORTANT:
         computer,
         repair_instruction,
         protected_paths,
+        required_paths=failed_paths or None,
     )
 
 
-def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, protected_paths):
+def stream_and_apply_plan(
+    ai, inspector, file_manager, computer, instruction, protected_paths,
+    required_paths=None,
+):
     """Generate each planned file as an Ollama stream and type it into VS Code."""
     print("\nMyDev AI is analysing your project...")
     project_context = inspector.get_relevant_context(
@@ -285,6 +340,28 @@ def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, pr
     )
     print("Preparing a file plan...")
     plan = ai.plan_changes(instruction, project_context)
+
+    if required_paths:
+        allowed = {
+            str(path).replace("\\", "/").strip("/").casefold()
+            for path in required_paths
+        }
+        rejected_paths = [
+            change["path"]
+            for change in plan["files"]
+            if str(change["path"]).replace("\\", "/").strip("/").casefold()
+            not in allowed
+        ]
+        if rejected_paths:
+            print(
+                "\nBlocked repair targets not named by the verification error: "
+                + ", ".join(rejected_paths)
+            )
+        plan["files"] = [
+            change for change in plan["files"]
+            if str(change["path"]).replace("\\", "/").strip("/").casefold()
+            in allowed
+        ]
 
     print("\nDEVELOPMENT PLAN")
     print("=" * 60)
