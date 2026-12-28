@@ -45,7 +45,7 @@ class TestComputerFileNavigation(unittest.TestCase):
         args = run.call_args.args[0]
         self.assertEqual(args[0], "code")
         self.assertEqual(args[1:3], ["--reuse-window", "--goto"])
-        self.assertEqual(args[3], f"{self.target}:1:1")
+        self.assertEqual(args[3], f"{self.target.resolve()}:1:1")
         self.assertTrue(run.call_args.kwargs["check"])
         hotkey.assert_called_once_with("ctrl", "a")
         press.assert_called_once_with("backspace")
