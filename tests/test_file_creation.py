@@ -20,7 +20,7 @@ class TestFileCreation(unittest.TestCase):
         saved = self.manager.create_empty_file("src/new_module.py")
         target = self.workspace / "src" / "new_module.py"
 
-        self.assertEqual(saved, "src/new_module.py")
+        self.assertEqual(Path(saved), Path("src/new_module.py"))
         self.assertTrue(target.is_file())
         self.assertEqual(target.read_text(encoding="utf-8"), "")
 
