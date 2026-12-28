@@ -339,12 +339,11 @@ def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, pr
         try:
             file_manager.last_backup = None
             if action == "create":
-                target_directory = (file_manager.get_workspace() / path).resolve().parent
-                target_directory.mkdir(parents=True, exist_ok=True)
+                file_manager.create_empty_file(path)
 
             computer.prepare_file_for_stream(
                 path,
-                exists=(action == "replace"),
+                exists=True,
                 workspace=file_manager.get_workspace(),
             )
             fragments = []
@@ -381,48 +380,26 @@ def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, pr
 
             ai._validate_generated_content(path, content)
 
-            if action == "replace":
-                saved_path = file_manager.write_file(
+            # Both new and existing targets now have a verified, exact editor path.
+            # The approved new-file placeholder is replaced only after source validation.
+            saved_path = file_manager.write_file(
+                validation["path"],
+                content,
+                allow_overwrite=True,
+                expected_action="replace",
+            )
+            computer.save_current_file()
+            if file_manager.read_file(path) != content:
+                file_manager.write_file(
                     validation["path"],
                     content,
                     allow_overwrite=True,
                     expected_action="replace",
                 )
-                computer.save_current_file()
-                if file_manager.read_file(path) != content:
-                    file_manager.write_file(
-                        validation["path"],
-                        content,
-                        allow_overwrite=True,
-                        expected_action="replace",
-                    )
-                    print(
-                        "The editor altered the streamed text while saving. "
-                        "The validated source was restored on disk; reload this tab."
-                    )
-            else:
-                target = (file_manager.get_workspace() / path).resolve()
-                computer.save_new_file(target)
-                if not target.is_file():
-                    raise RuntimeError(
-                        "VS Code did not create the approved file. "
-                        "The streamed editor contents remain unsaved."
-                    )
-                if file_manager.read_file(path) != content:
-                    # Preserve the exact validated stream even if VS Code applies
-                    # an editor transformation during Save As.
-                    saved_path = file_manager.write_file(
-                        validation["path"],
-                        content,
-                        allow_overwrite=True,
-                        expected_action="replace",
-                    )
-                    print(
-                        "The editor changed the text during Save As. "
-                        "The exact validated source was restored on disk; reload this tab."
-                    )
-                else:
-                    saved_path = str(target.relative_to(file_manager.get_workspace()))
+                print(
+                    "The editor altered the streamed text while saving. "
+                    "The validated source was restored on disk; reload this tab."
+                )
 
             print(f"\nSaved successfully: {saved_path}")
             if action == "replace" and file_manager.last_backup:
