@@ -484,6 +484,11 @@ def stream_and_apply_plan(
             applied += 1
 
         except (ValueError, OSError, RuntimeError) as exc:
+            if action == "create":
+                try:
+                    file_manager.remove_empty_file(path)
+                except (ValueError, OSError, RuntimeError):
+                    pass
             print(f"\nCould not complete live generation for {path}: {exc}")
             print(
                 "Any partially typed code is still unsaved in VS Code. "
