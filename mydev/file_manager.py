@@ -194,6 +194,17 @@ class FileManager:
         shutil.copy2(target, backup_file)
         return str(backup_file.relative_to(self.workspace))
 
+    def backup_file(self, relative_path):
+        """Back up an existing approved file without changing its contents."""
+        target = self._resolve_path(relative_path)
+        if not target.is_file():
+            raise FileNotFoundError(f"File not found: {relative_path}")
+        if not self._is_supported(target):
+            raise ValueError("This file type is not supported.")
+
+        self.last_backup = self._create_backup(target)
+        return self.last_backup
+
     def write_file(self, relative_path, content, allow_overwrite=False, expected_action=None):
         """Write a file, optionally enforcing the action approved by the user."""
         target = self._resolve_path(relative_path)
