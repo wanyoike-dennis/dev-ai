@@ -328,6 +328,19 @@ IMPORTANT:
     )
 
 
+def _save_streamed_editor_file(computer, file_manager, relative_path, content):
+    """Save through VS Code and verify disk contents without a competing writer."""
+    computer.save_current_file()
+    saved_content = file_manager.read_file(relative_path)
+    if saved_content != content:
+        raise RuntimeError(
+            "VS Code did not save the exact generated source. "
+            "The on-disk file was not overwritten by MyDev; "
+            "review the editor's save/conflict notification."
+        )
+    return relative_path
+
+
 def stream_and_apply_plan(
     ai, inspector, file_manager, computer, instruction, protected_paths,
     required_paths=None,
@@ -459,19 +472,14 @@ def stream_and_apply_plan(
 
             ai._validate_generated_content(path, content)
 
-            # VS Code is the sole writer after live typing. Writing the same
-            # content through FileManager here would replace the file behind
-            # the editor buffer and trigger VS Code's external-change warning.
-            computer.save_current_file()
-            saved_content = file_manager.read_file(path)
-            if saved_content != content:
-                raise RuntimeError(
-                    "VS Code did not save the exact generated source. "
-                    "The on-disk file was not overwritten by MyDev; "
-                    "review the editor's save/conflict notification."
-                )
-
-            saved_path = validation["path"]
+            # VS Code is the sole writer after live typing. Verify its saved
+            # contents instead of replacing the file behind the editor buffer.
+            saved_path = _save_streamed_editor_file(
+                computer,
+                file_manager,
+                validation["path"],
+                content,
+            )
             print(f"\nSaved successfully: {saved_path}")
             if action == "replace" and file_manager.last_backup:
                 print(f"Previous version backed up to: {file_manager.last_backup}")
