@@ -53,7 +53,7 @@ class TestLiveSave(unittest.TestCase):
             self.content,
         )
 
-        self.assertFalse(hasattr(self.file_manager, "write_file") and self.file_manager.write_file.called)
+        self.file_manager.write_file.assert_not_called()
 
 
 if __name__ == "__main__":
