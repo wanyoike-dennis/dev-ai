@@ -33,6 +33,17 @@ class TestFileCreation(unittest.TestCase):
 
         self.assertEqual(target.read_text(encoding="utf-8"), "keep this")
 
+    def test_removes_only_empty_generation_placeholders(self):
+        self.manager.create_empty_file("empty.py")
+        self.assertTrue(self.manager.remove_empty_file("empty.py"))
+        self.assertFalse((self.workspace / "empty.py").exists())
+
+        self.manager.create_empty_file("nonempty.py")
+        target = self.workspace / "nonempty.py"
+        target.write_text("preserve this", encoding="utf-8")
+        self.assertFalse(self.manager.remove_empty_file("nonempty.py"))
+        self.assertEqual(target.read_text(encoding="utf-8"), "preserve this")
+
     def test_rejects_paths_outside_workspace(self):
         with self.assertRaises(ValueError):
             self.manager.create_empty_file("../outside.py")
