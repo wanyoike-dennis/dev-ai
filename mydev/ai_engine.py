@@ -229,8 +229,8 @@ class AIEngine:
             # streamed into the editor or persisted to disk. AST parsing alone
             # accepts tabs and several non-standard indentation widths.
             for line_number, line in enumerate(content.splitlines(), start=1):
-                leading = line[:len(line) - len(line.lstrip(" \\t"))]
-                if "\\t" in leading:
+                leading = line[:len(line) - len(line.lstrip(" \t"))]
+                if "\t" in leading:
                     raise ValueError(
                         f"Generated Python file '{path}' uses a tab for indentation "
                         f"on line {line_number}. Use four spaces per indentation level."
