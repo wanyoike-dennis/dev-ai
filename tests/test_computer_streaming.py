@@ -66,13 +66,13 @@ class TestComputerStreaming(unittest.TestCase):
         hotkey = self.computer.hotkey
 
         self.assertEqual(
-            [call.args[0] for call in press.call_args_list[:2]],
-            ["home", "home"],
+            [call.args[0] for call in press.call_args_list[:1]],
+            ["home"],
         )
         hotkey.assert_called_once_with("shift", "end")
         self.assertEqual(
             [call.args[0] for call in press.call_args_list],
-            ["home", "home", "backspace", "tab"],
+            ["home", "backspace", "tab"],
         )
 
     def test_rejects_empty_stream(self):
