@@ -209,16 +209,16 @@ class AIEngine:
         suffix = PurePosixPath(path).suffix.lower()
         if suffix not in {".tsx", ".ts", ".jsx", ".js"}:
             return
-        lines = content.replace("\\r\\n", "\\n").replace("\\r", "\\n").splitlines()
-        for line_number, line in enumerate(lines[:12], start=1):
+        lines = content.replace("\r\n", "\n").replace("\r", "\n").splitlines()
+        for line_number, line in enumerate(lines, start=1):
             stripped = line.strip()
             if not stripped:
                 continue
             python_only = (
-                re.match(r"^(?:from\\s+[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*\\s+import\\s+)", stripped)
-                or re.match(r"^(?:async\\s+)?def\\s+[A-Za-z_]\\w*\\s*\\(", stripped)
-                or re.match(r"^(?:if|elif|else|for|while|try|except|finally|with)\\b.*:\\s*$", stripped)
-                or re.match(r"^print\\s*\\(", stripped)
+                re.match(r"^(?:from\s+[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\s+import\s+)", stripped)
+                or re.match(r"^(?:async\s+)?def\s+[A-Za-z_]\w*\s*\(", stripped)
+                or re.match(r"^(?:if|elif|else|for|while|try|except|finally|with)\b.*:\s*$", stripped)
+                or re.match(r"^print\s*\(", stripped)
             )
             if python_only:
                 raise ValueError(
@@ -226,13 +226,11 @@ class AIEngine:
                     f"on line {line_number}. Generation stopped before that "
                     "content was typed. Retry with a language-specific request."
                 )
-            # Once a plausible source opening is seen, later lines are checked
-            # by the complete-file validator after streaming.
-            if stripped.startswith(("import ", "export ", "const ", "let ", "var ", "function ", "interface ", "type ", "/*", "//", "<")):
-                return
 
     @staticmethod
     def _validate_generated_content(path, content):
+
+        AIEngine._validate_stream_prefix(path, content)
 
         suffix = PurePosixPath(path).suffix.lower()
 
