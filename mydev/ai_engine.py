@@ -825,6 +825,34 @@ Rules:
 
         return {"summary": plan["summary"], "files": validated}
 
+    @staticmethod
+    def _source_system_instructions(path):
+        """Use a target-language specialist prompt instead of the generic agent role."""
+        suffix = PurePosixPath(path.replace("\\\\", "/")).suffix.lower()
+        if suffix == ".tsx":
+            return """You are an expert React and TypeScript code generator.
+Your ONLY task is to write the complete source code for the requested .tsx file.
+You are not MyDev AI, a Python developer, a planner, or a coding assistant in this task.
+Output valid TypeScript React (TSX) source code and nothing else.
+Never output Python syntax, Python imports, Python functions, JSON, plans, explanations, or instructions.
+Use React functional components and TypeScript types where appropriate.
+For a simple counter component, use React useState, a numeric count state, and two button elements with onClick handlers for increment and decrement.
+The file must begin with valid TypeScript/TSX source, such as an import statement or component declaration.
+Do not mention Ollama, MyDev AI, or the development process."""
+        if suffix in {".ts", ".jsx", ".js"}:
+            language = {
+                ".ts": "TypeScript",
+                ".jsx": "JavaScript React (JSX)",
+                ".js": "JavaScript",
+            }[suffix]
+            return (
+                f"You are an expert {language} source-code generator. "
+                f"Write only complete, valid {language} source code for the requested {suffix} file. "
+                "You are not MyDev AI or a Python developer. Never output Python, JSON, plans, "
+                "explanations, or instructions. Do not mention the development process."
+            )
+        return SYSTEM_INSTRUCTIONS
+
     def stream_file_content(self, prompt, project_context, change):
         """Yield source-code fragments directly from Ollama's streaming response."""
         path = change["path"]
@@ -898,7 +926,10 @@ Requirements:
             data=json.dumps({
                 "model": self.model,
                 "messages": [
-                    {"role": "system", "content": SYSTEM_INSTRUCTIONS},
+                    {
+                        "role": "system",
+                        "content": self._source_system_instructions(path),
+                    },
                     {"role": "user", "content": user_message},
                 ],
                 "stream": True,
