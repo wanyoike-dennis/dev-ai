@@ -204,6 +204,34 @@ class AIEngine:
         return content.rstrip() + "\n"
 
     @staticmethod
+    def _validate_stream_prefix(path, content):
+        """Reject unmistakable cross-language output before it reaches the editor."""
+        suffix = PurePosixPath(path).suffix.lower()
+        if suffix not in {".tsx", ".ts", ".jsx", ".js"}:
+            return
+        lines = content.replace("\\r\\n", "\\n").replace("\\r", "\\n").splitlines()
+        for line_number, line in enumerate(lines[:12], start=1):
+            stripped = line.strip()
+            if not stripped:
+                continue
+            python_only = (
+                re.match(r"^(?:from\\s+[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*\\s+import\\s+)", stripped)
+                or re.match(r"^(?:async\\s+)?def\\s+[A-Za-z_]\\w*\\s*\\(", stripped)
+                or re.match(r"^(?:if|elif|else|for|while|try|except|finally|with)\\b.*:\\s*$", stripped)
+                or re.match(r"^print\\s*\\(", stripped)
+            )
+            if python_only:
+                raise ValueError(
+                    f"Generated {suffix} file '{path}' contains Python syntax "
+                    f"on line {line_number}. Generation stopped before that "
+                    "content was typed. Retry with a language-specific request."
+                )
+            # Once a plausible source opening is seen, later lines are checked
+            # by the complete-file validator after streaming.
+            if stripped.startswith(("import ", "export ", "const ", "let ", "var ", "function ", "interface ", "type ", "/*", "//", "<")):
+                return
+
+    @staticmethod
     def _validate_generated_content(path, content):
 
         suffix = PurePosixPath(path).suffix.lower()
@@ -824,6 +852,15 @@ WHY THIS FILE IS INCLUDED:
 {reason}
 
 Generate the complete contents of this one file now.
+
+LANGUAGE LOCK:
+- Determine the required language strictly from the target file extension.
+- For .tsx, output TypeScript React source with valid JSX/TSX syntax only.
+- For .ts, output TypeScript source only.
+- For .jsx, output JavaScript React source with valid JSX syntax only.
+- For .js, output JavaScript source only.
+- Never output Python, Kotlin, Java, or MyDev AI orchestration code into these files.
+- Do not copy implementation code from project context unless it belongs in this target file and uses the target language.
 
 Requirements:
 - Output source code only, not JSON and not Markdown fences.
