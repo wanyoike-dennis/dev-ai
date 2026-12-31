@@ -223,15 +223,38 @@ class Computer:
                 f"VS Code could not open the exact target file '{relative_path}'."
             ) from exc
 
-        time.sleep(1.2)
         self._stream_expected_file = target.name.lower()
         self._stream_expected_workspace = workspace_path.name.lower()
-        self._ensure_stream_editor_focus()
+        # VS Code opens files asynchronously. Its native window title may still
+        # describe the previously active tab briefly after the CLI returns.
+        # Wait for the exact target to appear instead of checking only once.
+        self._wait_for_stream_editor_focus()
 
         # Clear only after the exact approved target has been opened and checked.
         pyautogui.hotkey("ctrl", "a")
         pyautogui.press("backspace")
         time.sleep(0.2)
+
+    def _wait_for_stream_editor_focus(self, timeout=5.0, interval=0.2):
+        """Wait briefly for VS Code's active-window title to reflect the target."""
+        deadline = time.monotonic() + timeout
+        last_error = None
+
+        while True:
+            try:
+                self._ensure_stream_editor_focus()
+                return
+            except RuntimeError as exc:
+                last_error = exc
+
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError(
+                    f"{last_error} VS Code did not confirm the target file "
+                    f"within {timeout:.1f} seconds."
+                ) from last_error
+
+            time.sleep(min(interval, remaining))
 
     def _ensure_stream_editor_focus(self):
         active_window = pygetwindow.getActiveWindow()
