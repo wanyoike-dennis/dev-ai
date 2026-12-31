@@ -421,28 +421,81 @@ def stream_and_apply_plan(
             else:
                 file_manager.backup_file(path)
 
+            fragments = []
+            change_request = {
+                "path": path,
+                "action": action,
+                "reason": change.get("reason", ""),
+            }
+
+            # Validate a small live-stream prefix before opening or clearing the
+            # editor. If the model starts in the wrong language, retry without
+            # exposing that response to the user's workspace.
+            stream = None
+            prefix = []
+            last_error = None
+            for generation_attempt in range(1, 4):
+                request_prompt = instruction
+                if generation_attempt > 1:
+                    request_prompt += (
+                        "\n\nMANDATORY REGENERATION: Your previous response began "
+                        f"with invalid source for {path}: {last_error}. "
+                        "Start immediately with valid source code for the target "
+                        "file's language. Do not output Python unless the target "
+                        "extension is .py. Do not output plans or explanations."
+                    )
+                    print(
+                        f"\nRetrying source generation "
+                        f"({generation_attempt}/3)..."
+                    )
+
+                candidate = iter(ai.stream_file_content(
+                    request_prompt, project_context, change_request
+                ))
+                candidate_prefix = []
+                candidate_text = ""
+                try:
+                    while len(candidate_text) < 512 and "\n" not in candidate_text:
+                        fragment = next(candidate)
+                        cleaned = strip_markdown_fences(
+                            unwrap_serialized_source(
+                                normalize_escaped_newlines([fragment])
+                            )
+                        )
+                        for part in cleaned:
+                            candidate_prefix.append(part)
+                            candidate_text += part
+                    ai._validate_stream_prefix(path, candidate_text)
+                    stream = candidate
+                    prefix = candidate_prefix
+                    break
+                except StopIteration:
+                    last_error = "The model returned no usable source prefix."
+                except ValueError as exc:
+                    last_error = str(exc)
+
+            if stream is None:
+                raise RuntimeError(
+                    f"Could not generate valid {Path(path).suffix} source after "
+                    f"3 attempts. Last error: {last_error}"
+                )
+
             computer.prepare_file_for_stream(
                 path,
                 exists=True,
                 workspace=file_manager.get_workspace(),
             )
-            fragments = []
 
             def capture_stream():
-                raw_stream = ai.stream_file_content(
-                    instruction,
-                    project_context,
-                    {
-                        "path": path,
-                        "action": action,
-                        "reason": change.get("reason", ""),
-                    },
-                )
-                # Ollama models sometimes wrap source in Markdown fences despite
-                # the prompt. Strip only the outer fence while preserving live,
-                # incremental typing and the existing keyboard delay.
-                pending = ""
-                for fragment in strip_markdown_fences(unwrap_serialized_source(normalize_escaped_newlines(raw_stream))):
+                pending = "".join(prefix)
+                for fragment in prefix:
+                    fragments.append(fragment)
+                    yield fragment
+                for fragment in strip_markdown_fences(
+                    unwrap_serialized_source(
+                        normalize_escaped_newlines(stream)
+                    )
+                ):
                     pending += fragment
                     ai._validate_stream_prefix(path, pending)
                     fragments.append(fragment)
