@@ -214,6 +214,13 @@ class AIEngine:
             stripped = line.strip()
             if not stripped:
                 continue
+            # "from ..." and "def ..." cannot begin valid TS/JS source lines;
+            # detect these as soon as the streamed prefix makes them clear.
+            if stripped.startswith(("from ", "def ", "async def ")):
+                raise ValueError(
+                    f"Generated {suffix} file '{path}' begins with Python syntax. "
+                    "Generation stopped before the invalid line was typed."
+                )
             python_only = (
                 re.match(r"^(?:from\s+[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\s+import\s+)", stripped)
                 or re.match(r"^(?:async\s+)?def\s+[A-Za-z_]\w*\s*\(", stripped)
