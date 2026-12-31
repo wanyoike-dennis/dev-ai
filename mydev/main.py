@@ -449,28 +449,37 @@ def stream_and_apply_plan(
                         f"({generation_attempt}/3)..."
                     )
 
-                candidate = iter(ai.stream_file_content(
-                    request_prompt, project_context, change_request
+                candidate = iter(strip_markdown_fences(
+                    unwrap_serialized_source(
+                        normalize_escaped_newlines(
+                            ai.stream_file_content(
+                                request_prompt, project_context, change_request
+                            )
+                        )
+                    )
                 ))
                 candidate_prefix = []
                 candidate_text = ""
                 try:
                     while len(candidate_text) < 512 and "\n" not in candidate_text:
                         fragment = next(candidate)
-                        cleaned = strip_markdown_fences(
-                            unwrap_serialized_source(
-                                normalize_escaped_newlines([fragment])
-                            )
-                        )
-                        for part in cleaned:
-                            candidate_prefix.append(part)
-                            candidate_text += part
+                        candidate_prefix.append(fragment)
+                        candidate_text += fragment
                     ai._validate_stream_prefix(path, candidate_text)
                     stream = candidate
                     prefix = candidate_prefix
                     break
                 except StopIteration:
-                    last_error = "The model returned no usable source prefix."
+                    if candidate_text.strip():
+                        try:
+                            ai._validate_stream_prefix(path, candidate_text)
+                            stream = iter(())
+                            prefix = candidate_prefix
+                            break
+                        except ValueError as exc:
+                            last_error = str(exc)
+                    else:
+                        last_error = "The model returned no usable source prefix."
                 except ValueError as exc:
                     last_error = str(exc)
 
@@ -491,11 +500,7 @@ def stream_and_apply_plan(
                 for fragment in prefix:
                     fragments.append(fragment)
                     yield fragment
-                for fragment in strip_markdown_fences(
-                    unwrap_serialized_source(
-                        normalize_escaped_newlines(stream)
-                    )
-                ):
+                for fragment in stream:
                     pending += fragment
                     ai._validate_stream_prefix(path, pending)
                     fragments.append(fragment)
