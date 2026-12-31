@@ -441,7 +441,10 @@ def stream_and_apply_plan(
                 # Ollama models sometimes wrap source in Markdown fences despite
                 # the prompt. Strip only the outer fence while preserving live,
                 # incremental typing and the existing keyboard delay.
+                pending = ""
                 for fragment in strip_markdown_fences(unwrap_serialized_source(normalize_escaped_newlines(raw_stream))):
+                    pending += fragment
+                    ai._validate_stream_prefix(path, pending)
                     fragments.append(fragment)
                     yield fragment
 
