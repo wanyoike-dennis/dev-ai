@@ -859,6 +859,37 @@ Do not mention Ollama, MyDev AI, or the development process."""
         action = change["action"]
         reason = change.get("reason", "")
 
+        suffix = PurePosixPath(path.replace("\\\\", "/")).suffix.lower()
+        if suffix == ".tsx":
+            language_rules = """
+TSX IMPLEMENTATION RULES:
+- Implement the original request as a React functional component.
+- For a counter, use React useState<number>(0).
+- Render accessible increment and decrement buttons with clear labels.
+- Ensure both buttons update the displayed count.
+- Follow existing React import and styling conventions when available.
+- Use valid JSX with balanced tags, braces, and parentheses.
+- Use spaces for indentation and align sibling statements.
+- Do not write Python, Kotlin, Java, CLI loops, or MyDev AI implementation code.
+- Return only the complete TSX source file.
+"""
+        elif suffix in {".ts", ".jsx", ".js"}:
+            language_rules = """
+SOURCE IMPLEMENTATION RULES:
+- Implement the original request using only the target file's language.
+- Follow existing project architecture and conventions.
+- Use conventional, readable formatting and correct syntax.
+- Never include Python, Kotlin, Java, CLI loops, or MyDev AI implementation code.
+- Return only the complete source file.
+"""
+        else:
+            language_rules = """
+IMPLEMENTATION RULES:
+- Implement the original request in the target file's language.
+- Follow existing project architecture and conventions.
+- Return the complete source file with correct syntax.
+"""
+
         generation_context = self._exclude_target_file_context(
             project_context,
             path,
@@ -895,31 +926,7 @@ LANGUAGE LOCK:
 - Never output Python, Kotlin, Java, or MyDev AI orchestration code into these files.
 - Do not copy implementation code from project context unless it belongs in this target file and uses the target language.
 
-Requirements:
-- Output source code only, not JSON and not Markdown fences.
-- Do not include explanations or status messages.
-- Return the entire file, not a patch or excerpt.
-- Preserve the project's existing architecture and conventions.
-- Respect the original request and all its constraints.
-- Do not modify secrets, environment files, or unrelated functionality.
-- Use real newline characters and conventional, readable multi-line formatting.
-- Indentation is mandatory: use spaces only, never tabs.
-- In Python files, use exactly four spaces for each block indentation level.
-- In every language, indentation must follow the actual syntax/block nesting, not the previous line's leading whitespace.
-- Never progressively add indentation to successive statements unless each statement opens a genuinely deeper nested block.
-- When a block ends, return to the indentation level of its parent immediately.
-- Keep sibling statements aligned at exactly the same indentation column.
-- Do not use staircase, drifting, or cumulative indentation.
-- Prefer short, focused functions and clear variable names.
-- Never compress a complete program or multiple statements onto one line.
-- Avoid unnecessary cleverness, broad exception handling, and dead code.
-- Never use eval() or exec(); implement operations with explicit, safe logic.
-- Do not put return, break, or continue statements inside a finally block.
-- Use finally only for cleanup that must run regardless of success or failure.
-- For arithmetic dispatch, use explicit if/elif branches or a safe operator mapping.
-- Include a clean user exit path when implementing an interactive command-line loop.
-- Ensure generated code is syntactically valid and follows normal language conventions.
-"""
+{language_rules}"""
 
         request = urllib.request.Request(
             url=f"{self.host}/api/chat",
