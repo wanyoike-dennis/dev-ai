@@ -50,6 +50,56 @@ class TestComputerFileNavigation(unittest.TestCase):
         hotkey.assert_called_once_with("ctrl", "a")
         press.assert_called_once_with("backspace")
 
+
+    def test_waits_for_vscode_title_to_switch_to_requested_file(self):
+        self.computer._stream_expected_file = "practice.py"
+        self.computer._stream_expected_workspace = self.workspace.name.lower()
+
+        windows = [
+            SimpleNamespace(
+                title="other.py - workspace - Visual Studio Code"
+            ),
+            SimpleNamespace(
+                title=f"practice.py - {self.workspace.name} - Visual Studio Code"
+            ),
+        ]
+
+        with (
+            patch(
+                "mydev.computer.pygetwindow.getActiveWindow",
+                side_effect=windows,
+            ) as active_window,
+            patch("mydev.computer.time.monotonic", side_effect=[0.0, 0.1]),
+            patch("mydev.computer.time.sleep") as sleep,
+        ):
+            self.computer._wait_for_stream_editor_focus(
+                timeout=5.0,
+                interval=0.2,
+            )
+
+        self.assertEqual(active_window.call_count, 2)
+        sleep.assert_called_once_with(0.2)
+
+    def test_does_not_accept_a_different_active_file_after_timeout(self):
+        self.computer._stream_expected_file = "practice.py"
+        self.computer._stream_expected_workspace = self.workspace.name.lower()
+
+        with (
+            patch(
+                "mydev.computer.pygetwindow.getActiveWindow",
+                return_value=SimpleNamespace(
+                    title="other.py - workspace - Visual Studio Code"
+                ),
+            ),
+            patch("mydev.computer.time.monotonic", side_effect=[0.0, 0.6]),
+            patch("mydev.computer.time.sleep"),
+        ):
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "did not confirm the target file",
+            ):
+                self.computer._wait_for_stream_editor_focus(timeout=0.5)
+
     def test_does_not_open_a_missing_or_untitled_target(self):
         with (
             patch.object(self.computer, "focus_vscode") as focus,
