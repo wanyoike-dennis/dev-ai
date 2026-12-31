@@ -127,7 +127,10 @@ class Computer:
             # to clear it from the previous source line is unreliable.
             # Always select the current line from column zero before applying
             # the exact indentation supplied by the model.
-            self.press("home")
+            # After Enter, VS Code leaves the caret at the end of its
+            # auto-inserted indentation. One Home moves to column zero;
+            # a second Home toggles back to the first non-whitespace column
+            # and leaves the editor's indentation behind.
             self.press("home")
             self.hotkey("shift", "end")
             # Remove VS Code's existing auto-indent before applying the
