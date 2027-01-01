@@ -84,10 +84,11 @@ class TestComputerStreaming(unittest.TestCase):
             '"': "'",
         }
 
-        with patch.object(computer_module.pyautogui, "hotkey") as keyboard_hotkey, \
-             patch.object(computer_module.pyautogui, "write") as keyboard_write:
+        keyboard = Computer.type_character.__globals__["pyautogui"]
+        with patch.object(keyboard, "hotkey") as keyboard_hotkey, \
+             patch.object(keyboard, "write") as keyboard_write:
             for character in expected:
-                self.computer.type_character(character)
+                Computer.type_character(self.computer, character)
 
         self.assertEqual(
             keyboard_hotkey.call_args_list,
@@ -96,15 +97,17 @@ class TestComputerStreaming(unittest.TestCase):
         keyboard_write.assert_not_called()
 
     def test_types_regular_characters_without_shifted_key_mapping(self):
-        with patch.object(computer_module.pyautogui, "write") as keyboard_write, \
-             patch.object(computer_module.pyautogui, "hotkey") as keyboard_hotkey:
-            self.computer.type_character("p")
+        keyboard = Computer.type_character.__globals__["pyautogui"]
+        with patch.object(keyboard, "write") as keyboard_write, \
+             patch.object(keyboard, "hotkey") as keyboard_hotkey:
+            Computer.type_character(self.computer, "p")
 
         keyboard_write.assert_called_once_with("p")
         keyboard_hotkey.assert_not_called()
 
     def test_press_delegates_to_real_pyautogui_keyboard_api(self):
-        with patch.object(computer_module.pyautogui, "press") as keyboard_press:
+        keyboard = Computer.press.__globals__["pyautogui"]
+        with patch.object(keyboard, "press") as keyboard_press:
             Computer.press(self.computer, "enter")
         keyboard_press.assert_called_once_with("enter")
 
