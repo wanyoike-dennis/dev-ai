@@ -85,7 +85,39 @@ class Computer:
             self.pause(self.min_tab_delay, self.max_tab_delay)
             return
 
-        pyautogui.write(character)
+        # Send shifted punctuation as an explicit keyboard chord. PyAutoGUI's
+        # character writer can miss these symbols on Windows keyboard layouts,
+        # which is especially visible in JSX/TSX tags and expressions.
+        shifted_symbols = {
+            "!": "1",
+            "@": "2",
+            "#": "3",
+            "$": "4",
+            "%": "5",
+            "^": "6",
+            "&": "7",
+            "*": "8",
+            "(": "9",
+            ")": "0",
+            "_": "-",
+            "+": "=",
+            "{": "[",
+            "}": "]",
+            "|": "\\",
+            ":": ";",
+            '"': "'",
+            "<": ",",
+            ">": ".",
+            "?": "/",
+            "~": "`",
+        }
+
+        base_key = shifted_symbols.get(character)
+        if base_key is not None:
+            pyautogui.hotkey("shift", base_key)
+        else:
+            pyautogui.write(character)
+
         self.pause(self.min_char_delay, self.max_char_delay)
 
         if character in ".,;:!?":
