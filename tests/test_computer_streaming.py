@@ -45,7 +45,7 @@ class TestComputerStreaming(unittest.TestCase):
         self.assertEqual(self.computer.press.call_count, 0)
         self.assertEqual(
             self.computer.hotkey.call_args_list.count(unittest.mock.call("ctrl", "v")),
-            17,
+            18,
         )
 
     def test_stream_preserves_indentation_and_jsx_characters(self):
