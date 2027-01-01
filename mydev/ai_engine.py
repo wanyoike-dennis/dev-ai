@@ -216,7 +216,7 @@ class AIEngine:
         )
         if first_source_line.startswith("{") or re.match(
             r'^(?:"(?:summary|changes|path|action|content)\s*:|'
-            r"'(?:summary|changes|path|action|content)'\\s*:)",
+            r"'(?:summary|changes|path|action|content)'\s*:)",
             first_source_line,
         ):
             raise ValueError(
