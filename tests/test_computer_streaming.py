@@ -75,6 +75,17 @@ class TestComputerStreaming(unittest.TestCase):
             ["home", "home", "backspace", "tab"],
         )
 
+    def test_unindented_line_does_not_backspace_into_previous_line(self):
+        Computer.set_line_indentation(
+            self.computer,
+            "function App() {",
+            1,
+            'import React from "react";',
+        )
+
+        self.computer.press.assert_not_called()
+        self.computer.hotkey.assert_not_called()
+
     def test_rejects_empty_stream(self):
         with self.assertRaises(RuntimeError):
             self.computer.type_code_stream([])
