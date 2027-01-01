@@ -224,6 +224,16 @@ class AIEngine:
                 "response, not source code. Generation stopped before typing."
             )
 
+        python_start = (
+            first_source_line.startswith(("from ", "def ", "async def "))
+            or re.match(r"^(?:print\\s*\\(|(?:if|elif|else|for|while|try|except|finally|with)\\b)", first_source_line)
+        )
+        if python_start:
+            raise ValueError(
+                f"Generated {suffix} file '{path}' begins with Python syntax. "
+                "Generation stopped before the invalid line was typed."
+            )
+
         valid_starts = (
             "import ", "export ", "const ", "let ", "var ",
             "function ", "async function ", "class ", "interface ",
@@ -867,9 +877,9 @@ Implement a React counter using useState<number>(0), showing the count and three
 Increment adds one, Decrement subtracts one, Reset sets the count to zero.
 Use valid, balanced TSX and conventional indentation.
 Output code only."""
-            return """You are a TypeScript React source-code generator.
-Write the complete contents of the requested .tsx file and nothing else.
-Return raw TSX source code only. Never return JSON, a plan, metadata, an explanation, or Markdown fences.
+            return """You are an expert React and TypeScript code generator.
+Your ONLY task is to write the complete source code for the requested .tsx file.
+Return raw TSX source code only. Never output Python syntax, JSON, a plan, metadata, an explanation, or Markdown fences.
 The response must start with an import, export, or TypeScript declaration.
 Use a React functional component. For a counter, use useState<number>(0), display the count, and provide Increment, Decrement, and Reset buttons with the requested behavior.
 Use valid, balanced JSX and conventional indentation."""
