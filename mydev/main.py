@@ -453,7 +453,8 @@ def stream_and_apply_plan(
                     unwrap_serialized_source(
                         normalize_escaped_newlines(
                             ai.stream_file_content(
-                                request_prompt, project_context, change_request
+                                request_prompt, project_context, change_request,
+                                retry=(generation_attempt > 1),
                             )
                         )
                     )
