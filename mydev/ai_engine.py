@@ -204,7 +204,77 @@ class AIEngine:
         return content.rstrip() + "\n"
 
     @staticmethod
+    def _validate_stream_prefix(path, content):
+        """Reject unmistakable cross-language output before it reaches the editor."""
+        suffix = PurePosixPath(path).suffix.lower()
+        if suffix not in {".tsx", ".ts", ".jsx", ".js"}:
+            return
+        lines = content.replace("\r\n", "\n").replace("\r", "\n").splitlines()
+        first_source_line = next(
+            (line.strip() for line in lines if line.strip()),
+            "",
+        )
+        if first_source_line.startswith("{") or re.match(
+            r'^(?:"(?:summary|changes|path|action|content)\s*:|'
+            r"'(?:summary|changes|path|action|content)'\s*:)",
+            first_source_line,
+        ):
+            raise ValueError(
+                f"Generated {suffix} file '{path}' is a JSON plan or serialized "
+                "response, not source code. Generation stopped before typing."
+            )
+
+        python_start = first_source_line.startswith((
+            "from ", "def ", "async def ", "print(", "if ", "elif ",
+            "else:", "for ", "while ", "try:", "except ", "finally:",
+            "with ",
+        ))
+        if python_start:
+            raise ValueError(
+                f"Generated {suffix} file '{path}' begins with Python syntax. "
+                "Generation stopped before the invalid line was typed."
+            )
+
+        valid_starts = (
+            "import ", "export ", "const ", "let ", "var ",
+            "function ", "async function ", "class ", "interface ",
+            "type ", "enum ", "namespace ", "declare ",
+            "//", "/*", "/**", "'use strict'", '"use strict"',
+            "'use client'", '"use client"',
+        )
+        if first_source_line and not first_source_line.startswith(valid_starts):
+            raise ValueError(
+                f"Generated {suffix} file '{path}' does not begin with a "
+                "recognisable TypeScript/JavaScript source declaration. "
+                "Generation stopped before typing."
+            )
+
+        for line_number, line in enumerate(lines, start=1):
+            stripped = line.strip()
+            if not stripped:
+                continue
+            if stripped.startswith(("from ", "def ", "async def ")):
+                raise ValueError(
+                    f"Generated {suffix} file '{path}' begins with Python syntax. "
+                    "Generation stopped before the invalid line was typed."
+                )
+            python_only = (
+                re.match(r"^(?:from\s+[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\s+import\s+)", stripped)
+                or re.match(r"^(?:async\s+)?def\s+[A-Za-z_]\w*\s*\(", stripped)
+                or re.match(r"^(?:if|elif|else|for|while|try|except|finally|with)\b.*:\s*$", stripped)
+                or re.match(r"^print\s*\(", stripped)
+            )
+            if python_only:
+                raise ValueError(
+                    f"Generated {suffix} file '{path}' contains Python syntax "
+                    f"on line {line_number}. Generation stopped before that "
+                    "content was typed. Retry with a language-specific request."
+                )
+
+    @staticmethod
     def _validate_generated_content(path, content):
+
+        AIEngine._validate_stream_prefix(path, content)
 
         suffix = PurePosixPath(path).suffix.lower()
 
@@ -224,6 +294,22 @@ class AIEngine:
                     f"Python source for '{path}'. The file was not saved. "
                     "Retry generation after clearing stale plan content."
                 )
+
+            # Keep Python indentation deterministic before any source is
+            # streamed into the editor or persisted to disk. AST parsing alone
+            # accepts tabs and several non-standard indentation widths.
+            for line_number, line in enumerate(content.splitlines(), start=1):
+                leading = line[:len(line) - len(line.lstrip(" \t"))]
+                if "\t" in leading:
+                    raise ValueError(
+                        f"Generated Python file '{path}' uses a tab for indentation "
+                        f"on line {line_number}. Use four spaces per indentation level."
+                    )
+                if len(leading) % 4:
+                    raise ValueError(
+                        f"Generated Python file '{path}' has inconsistent indentation "
+                        f"on line {line_number}. Use four spaces per indentation level."
+                    )
 
             try:
                 tree = ast.parse(content, filename=path)
@@ -556,6 +642,12 @@ IMPORTANT REQUIREMENTS:
 - Keep imports relevant to the file.
 - Do not introduce unrelated code.
 - Use readable, conventional multi-line formatting.
+- Indentation is mandatory: use spaces only, never tabs.
+- In Python files, use exactly four spaces for each block indentation level.
+- In every language, indentation must follow actual syntax/block nesting, not the previous line's leading whitespace.
+- Never progressively add indentation to successive statements unless each statement opens a genuinely deeper nested block.
+- Align sibling statements at exactly the same indentation column and return to the parent level when a block ends.
+- Do not use staircase, drifting, or cumulative indentation.
 - Never use eval() or exec(); use explicit, safe operations.
 - Do not put return, break, or continue statements inside finally blocks.
 - Avoid broad exception handling and ensure interactive loops have a clean exit path.
@@ -770,11 +862,78 @@ Rules:
 
         return {"summary": plan["summary"], "files": validated}
 
-    def stream_file_content(self, prompt, project_context, change):
+    @staticmethod
+    def _source_system_instructions(path, retry=False):
+        """Use a strict target-language prompt, strengthened after invalid output."""
+        suffix = PurePosixPath(path.replace("\\\\", "/")).suffix.lower()
+        if suffix == ".tsx":
+            if retry:
+                return """STRICT TSX SOURCE-ONLY MODE.
+Return the complete contents of one .tsx source file.
+Your response must be raw TypeScript React code, not a JSON object.
+The very first non-whitespace characters must be "import", "export", or a TypeScript declaration.
+Do not emit an opening brace for JSON. Do not emit keys such as summary, changes, path, action, or content.
+Do not quote or serialize the source code. Do not include Markdown fences.
+Implement a React counter using useState<number>(0), showing the count and three buttons:
+Increment adds one, Decrement subtracts one, Reset sets the count to zero.
+Use valid, balanced TSX and conventional indentation.
+Output code only."""
+            return """You are an expert React and TypeScript code generator.
+Your ONLY task is to write the complete source code for the requested .tsx file.
+Return raw TSX source code only. Never output Python syntax, JSON, a plan, metadata, an explanation, or Markdown fences.
+The response must start with an import, export, or TypeScript declaration.
+Use a React functional component. For a counter, use useState<number>(0), display the count, and provide Increment, Decrement, and Reset buttons with the requested behavior.
+Use valid, balanced JSX and conventional indentation."""
+        if suffix in {".ts", ".jsx", ".js"}:
+            language = {
+                ".ts": "TypeScript",
+                ".jsx": "JavaScript React (JSX)",
+                ".js": "JavaScript",
+            }[suffix]
+            return (
+                f"You are an expert {language} source-code generator. "
+                f"Write only complete, valid {language} source code for the requested {suffix} file. "
+                "You are not MyDev AI or a Python developer. Never output Python, JSON, plans, "
+                "explanations, or instructions. Do not mention the development process."
+            )
+        return SYSTEM_INSTRUCTIONS
+
+    def stream_file_content(self, prompt, project_context, change, retry=False):
         """Yield source-code fragments directly from Ollama's streaming response."""
         path = change["path"]
         action = change["action"]
         reason = change.get("reason", "")
+
+        suffix = PurePosixPath(path.replace("\\\\", "/")).suffix.lower()
+        if suffix == ".tsx":
+            language_rules = """
+TSX IMPLEMENTATION RULES:
+- Implement the original request as a React functional component.
+- For a counter, use React useState<number>(0) and display the current count.
+- Render three accessible buttons labelled Increment, Decrement, and Reset.
+- Increment adds one, Decrement subtracts one, and Reset sets the count to zero.
+- Follow existing React import and styling conventions when available.
+- Use valid JSX with balanced tags, braces, and parentheses.
+- Use spaces for indentation and align sibling statements.
+- Do not write Python, Kotlin, Java, CLI loops, or MyDev AI implementation code.
+- Return only the complete TSX source file.
+"""
+        elif suffix in {".ts", ".jsx", ".js"}:
+            language_rules = """
+SOURCE IMPLEMENTATION RULES:
+- Implement the original request using only the target file's language.
+- Follow existing project architecture and conventions.
+- Use conventional, readable formatting and correct syntax.
+- Never include Python, Kotlin, Java, CLI loops, or MyDev AI implementation code.
+- Return only the complete source file.
+"""
+        else:
+            language_rules = """
+IMPLEMENTATION RULES:
+- Implement the original request in the target file's language.
+- Follow existing project architecture and conventions.
+- Return the complete source file with correct syntax.
+"""
 
         generation_context = self._exclude_target_file_context(
             project_context,
@@ -803,31 +962,26 @@ WHY THIS FILE IS INCLUDED:
 
 Generate the complete contents of this one file now.
 
-Requirements:
-- Output source code only, not JSON and not Markdown fences.
-- Do not include explanations or status messages.
-- Return the entire file, not a patch or excerpt.
-- Preserve the project's existing architecture and conventions.
-- Respect the original request and all its constraints.
-- Do not modify secrets, environment files, or unrelated functionality.
-- Use real newline characters and conventional, readable multi-line formatting.
-- Prefer short, focused functions and clear variable names.
-- Never compress a complete program or multiple statements onto one line.
-- Avoid unnecessary cleverness, broad exception handling, and dead code.
-- Never use eval() or exec(); implement operations with explicit, safe logic.
-- Do not put return, break, or continue statements inside a finally block.
-- Use finally only for cleanup that must run regardless of success or failure.
-- For arithmetic dispatch, use explicit if/elif branches or a safe operator mapping.
-- Include a clean user exit path when implementing an interactive command-line loop.
-- Ensure generated code is syntactically valid and follows normal language conventions.
-"""
+LANGUAGE LOCK:
+- Determine the required language strictly from the target file extension.
+- For .tsx, output TypeScript React source with valid JSX/TSX syntax only.
+- For .ts, output TypeScript source only.
+- For .jsx, output JavaScript React source with valid JSX syntax only.
+- For .js, output JavaScript source only.
+- Never output Python, Kotlin, Java, or MyDev AI orchestration code into these files.
+- Do not copy implementation code from project context unless it belongs in this target file and uses the target language.
+
+{language_rules}"""
 
         request = urllib.request.Request(
             url=f"{self.host}/api/chat",
             data=json.dumps({
                 "model": self.model,
                 "messages": [
-                    {"role": "system", "content": SYSTEM_INSTRUCTIONS},
+                    {
+                        "role": "system",
+                        "content": self._source_system_instructions(path),
+                    },
                     {"role": "user", "content": user_message},
                 ],
                 "stream": True,

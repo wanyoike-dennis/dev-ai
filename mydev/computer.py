@@ -1,5 +1,7 @@
 
 import random
+import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -48,12 +50,14 @@ class Computer:
 
         if workspace is not None:
             workspace_name = Path(workspace).name.lower()
-            matching = [
+            windows = [
                 window for window in windows
                 if workspace_name in window.title.lower()
             ]
-            if matching:
-                windows = matching
+            if not windows:
+                raise RuntimeError(
+                    f"No VS Code window is open for workspace '{workspace_name}'."
+                )
 
         if windows:
             window = windows[0]
@@ -81,7 +85,39 @@ class Computer:
             self.pause(self.min_tab_delay, self.max_tab_delay)
             return
 
-        pyautogui.write(character)
+        # Send shifted punctuation as an explicit keyboard chord. PyAutoGUI's
+        # character writer can miss these symbols on Windows keyboard layouts,
+        # which is especially visible in JSX/TSX tags and expressions.
+        shifted_symbols = {
+            "!": "1",
+            "@": "2",
+            "#": "3",
+            "$": "4",
+            "%": "5",
+            "^": "6",
+            "&": "7",
+            "*": "8",
+            "(": "9",
+            ")": "0",
+            "_": "-",
+            "+": "=",
+            "{": "[",
+            "}": "]",
+            "|": "\\",
+            ":": ";",
+            '"': "'",
+            "<": ",",
+            ">": ".",
+            "?": "/",
+            "~": "`",
+        }
+
+        base_key = shifted_symbols.get(character)
+        if base_key is not None:
+            pyautogui.hotkey("shift", base_key)
+        else:
+            pyautogui.write(character)
+
         self.pause(self.min_char_delay, self.max_char_delay)
 
         if character in ".,;:!?":
@@ -117,18 +153,16 @@ class Computer:
     def set_line_indentation(self, line, line_index, previous_line):
         indentation, content_position = self.calculate_indentation(line)
 
-        if line_index > 0:
-            # VS Code may insert indentation automatically after Enter. Its
-            # auto-indent can persist across blank lines, so deciding whether
-            # to clear it from the previous source line is unreliable.
-            # Always select the current line from column zero before applying
-            # the exact indentation supplied by the model.
+        if line_index > 0 and indentation > 0:
+            # Only clear VS Code auto-indent when the source line actually
+            # requires indentation. Backspace on an unindented empty line
+            # joins it to the previous line (notably after TS/TSX imports).
+            # The first Home moves to the first non-whitespace character;
+            # the second moves to column zero.
             self.press("home")
             self.press("home")
             self.hotkey("shift", "end")
-            # Remove VS Code's existing auto-indent before applying the
-            # exact indentation from the streamed source line.
-            self.press("backspace")
+            self.press("delete")
 
         full_tabs = indentation // self.tab_size
         remaining_spaces = indentation % self.tab_size
@@ -175,37 +209,82 @@ class Computer:
         print("Typing completed. File saved.")
 
     def prepare_file_for_stream(self, relative_path, exists, workspace=None):
-        """Open the intended file in the VS Code window for the selected workspace."""
-        if not self.focus_vscode(workspace=workspace):
+        """Open one exact, pre-existing workspace file in VS Code."""
+        if workspace is None:
+            raise ValueError("A workspace is required to open a generated file.")
+
+        workspace_path = Path(workspace).expanduser().resolve()
+        target = (workspace_path / relative_path).resolve()
+        try:
+            target.relative_to(workspace_path)
+        except ValueError as exc:
+            raise ValueError("The editor target is outside the selected workspace.") from exc
+
+        if not exists or not target.is_file():
+            raise FileNotFoundError(
+                f"The approved target file must exist before opening it: {relative_path}"
+            )
+
+        if not self.focus_vscode(workspace=workspace_path):
             raise RuntimeError("VS Code could not be focused.")
 
-        if exists:
-            pyautogui.hotkey("ctrl", "p")
-            time.sleep(0.4)
-            pyautogui.write(str(relative_path).replace("\\", "/"), interval=0.02)
-            pyautogui.press("enter")
-            time.sleep(1.2)
-            active_window = pygetwindow.getActiveWindow()
-            if (
-                active_window
-                and Path(relative_path).name.lower() not in active_window.title.lower()
-            ):
-                raise RuntimeError(
-                    f"VS Code did not open the expected file: {relative_path}"
-                )
-            self._stream_expected_file = Path(relative_path).name.lower()
-        else:
-            pyautogui.hotkey("ctrl", "n")
-            time.sleep(0.8)
-            self._stream_expected_file = None
+        code_cli = shutil.which("code")
+        if not code_cli:
+            raise RuntimeError(
+                "The VS Code 'code' command is not available on PATH. "
+                "No editor tab was changed; enable the VS Code command-line launcher."
+            )
 
-        self._ensure_stream_editor_focus()
+        try:
+            subprocess.run(
+                [
+                    code_cli,
+                    "--reuse-window",
+                    "--goto",
+                    f"{target}:1:1",
+                ],
+                check=True,
+                timeout=20,
+                capture_output=True,
+                text=True,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise RuntimeError(
+                f"VS Code could not open the exact target file '{relative_path}'."
+            ) from exc
 
-        # The caller has already obtained explicit approval to replace/create
-        # this file. The existing file on disk is not saved over until validation.
+        self._stream_expected_file = target.name.lower()
+        self._stream_expected_workspace = workspace_path.name.lower()
+        # VS Code opens files asynchronously. Its native window title may still
+        # describe the previously active tab briefly after the CLI returns.
+        # Wait for the exact target to appear instead of checking only once.
+        self._wait_for_stream_editor_focus()
+
+        # Clear only after the exact approved target has been opened and checked.
         pyautogui.hotkey("ctrl", "a")
         pyautogui.press("backspace")
         time.sleep(0.2)
+
+    def _wait_for_stream_editor_focus(self, timeout=5.0, interval=0.2):
+        """Wait briefly for VS Code's active-window title to reflect the target."""
+        deadline = time.monotonic() + timeout
+        last_error = None
+
+        while True:
+            try:
+                self._ensure_stream_editor_focus()
+                return
+            except RuntimeError as exc:
+                last_error = exc
+
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError(
+                    f"{last_error} VS Code did not confirm the target file "
+                    f"within {timeout:.1f} seconds."
+                ) from last_error
+
+            time.sleep(min(interval, remaining))
 
     def _ensure_stream_editor_focus(self):
         active_window = pygetwindow.getActiveWindow()
@@ -216,9 +295,16 @@ class Computer:
             )
 
         expected_file = getattr(self, "_stream_expected_file", None)
-        if expected_file and expected_file not in active_window.title.lower():
+        expected_workspace = getattr(self, "_stream_expected_workspace", None)
+        title = active_window.title.lower()
+        if expected_file and expected_file not in title:
             raise RuntimeError(
                 "The active VS Code tab changed during live generation. "
+                "The remaining code was not typed."
+            )
+        if expected_workspace and expected_workspace not in title:
+            raise RuntimeError(
+                "The active VS Code workspace changed during live generation. "
                 "The remaining code was not typed."
             )
 
@@ -231,6 +317,10 @@ class Computer:
         )
         for character in content:
             self.type_character(character)
+        # Dismiss IntelliSense/inline completion before Enter. In VS Code,
+        # Enter can accept the highlighted completion (for example, append
+        # "arguments") instead of inserting a line break.
+        self.press("escape")
         self.press("enter")
         self.pause(self.min_line_delay, self.max_line_delay)
 
@@ -293,6 +383,9 @@ class Computer:
         self.pause(0.5, 1.0)
 
     def save_current_file(self):
+        # Never let a pending IntelliSense suggestion be committed by a save
+        # or subsequent editor action.
+        pyautogui.press("esc")
         pyautogui.hotkey("ctrl", "s")
         time.sleep(0.5)
 

@@ -1,5 +1,7 @@
 import unittest
 
+from mydev.ai_engine import AIEngine
+
 from mydev.streaming import normalize_escaped_newlines, strip_markdown_fences, unwrap_serialized_source
 
 
@@ -126,6 +128,27 @@ class TestMarkdownFenceStreaming(unittest.TestCase):
         self.assertEqual(
             "".join(unwrap_serialized_source([source])),
             source,
+        )
+
+
+    def test_rejects_json_wrapped_tsx_before_editor_typing(self):
+        with self.assertRaisesRegex(ValueError, "JSON plan or serialized response"):
+            AIEngine._validate_stream_prefix(
+                "src/Counter.tsx",
+                '{\n  "summary": "Create a counter",\n',
+            )
+
+    def test_rejects_plain_json_content_object_as_tsx(self):
+        with self.assertRaisesRegex(ValueError, "JSON plan or serialized response"):
+            AIEngine._validate_stream_prefix(
+                "src/Counter.tsx",
+                '{"path":"src/Counter.tsx","content":"<div />"}',
+            )
+
+    def test_accepts_normal_tsx_source_prefix(self):
+        AIEngine._validate_stream_prefix(
+            "src/Counter.tsx",
+            "import { useState } from 'react';\n",
         )
 
 if __name__ == "__main__":

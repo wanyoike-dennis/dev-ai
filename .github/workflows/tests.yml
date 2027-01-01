@@ -5,13 +5,16 @@ on:
     branches:
       - main
       - feature/live-coding-agent-improvements
+      - feature/reliable-live-file-targeting
   pull_request:
     branches:
       - main
+      - feature/live-coding-agent-improvements
 
 jobs:
   unittest:
-    runs-on: ubuntu-latest
+    # MyDev controls Windows desktop applications; PyGetWindow is Windows-only.
+    runs-on: windows-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -20,7 +23,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install test dependency
-        run: python -m pip install python-dotenv
+        run: python -m pip install -r requirements.txt
       - name: Compile Python sources
         run: python -m compileall -q mydev tests
       - name: Run unit tests

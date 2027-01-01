@@ -8,6 +8,7 @@ from mydev.project import ProjectInspector
 from mydev.file_manager import FileManager
 from mydev.terminal import TerminalManager
 from mydev.streaming import normalize_escaped_newlines, strip_markdown_fences, unwrap_serialized_source
+from mydev.live_save import save_streamed_editor_file
 
 
 MAX_REPAIR_ATTEMPTS = 2
@@ -187,6 +188,48 @@ def apply_proposal(proposal, file_manager, protected_paths=None):
     return {"applied": applied, "rejected": rejected, "skipped": skipped}
 
 
+
+def write_ready_code_live(file_manager, computer, relative_path, content):
+    """Type user-supplied source into VS Code and verify the exact saved file."""
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("No source code was supplied.")
+
+    content_size = len(content.encode("utf-8"))
+    if content_size > file_manager.max_write_bytes:
+        raise ValueError(
+            f"Source is too large ({content_size} bytes; "
+            f"limit is {file_manager.max_write_bytes} bytes)."
+        )
+
+    action = file_manager.get_write_action(relative_path)
+    validation = file_manager.validate_write(relative_path, action)
+    file_manager.last_backup = None
+
+    try:
+        if action == "create":
+            file_manager.create_empty_file(relative_path)
+        else:
+            file_manager.backup_file(relative_path)
+
+        computer.prepare_file_for_stream(
+            relative_path,
+            exists=True,
+            workspace=file_manager.get_workspace(),
+        )
+        print("\\nTyping your supplied source into VS Code. Keep the editor focused.")
+        computer.type_code_stream(iter([content]))
+        saved_path = save_streamed_editor_file(
+            computer, file_manager, validation["path"], content
+        )
+        return {"path": saved_path, "action": action, "backup": file_manager.last_backup}
+    except Exception:
+        if action == "create":
+            try:
+                file_manager.remove_empty_file(relative_path)
+            except (ValueError, OSError, RuntimeError):
+                pass
+        raise
+
 def run_checks(terminal, selected_checks=None):
     checks = selected_checks if selected_checks is not None else terminal.suggest_checks()
     if not checks:
@@ -226,8 +269,54 @@ def run_checks(terminal, selected_checks=None):
     return results
 
 
+def identify_failed_source_paths(output, workspace):
+    """Resolve source paths named by compiler and Python syntax tracebacks."""
+    workspace = Path(workspace).resolve()
+    candidates = re.findall(
+        r"Error compiling ['\"]([^'\"]+)['\"]",
+        output,
+        flags=re.IGNORECASE,
+    )
+
+    if not candidates and re.search(r"(?:SyntaxError|IndentationError|TabError)", output):
+        traceback_files = re.findall(
+            r'File ["\']([^"\']+)["\'], line \d+',
+            output,
+        )
+        if traceback_files:
+            # The final frame immediately associated with a syntax error is
+            # the source Python could not compile, not the importing test.
+            candidates = [traceback_files[-1]]
+
+    resolved = []
+    for candidate in candidates:
+        path = Path(candidate)
+        if path.is_absolute():
+            try:
+                relative = path.resolve().relative_to(workspace)
+            except (OSError, ValueError):
+                continue
+        else:
+            relative = Path(str(candidate).replace("\\", "/"))
+        normalized = relative.as_posix()
+        if normalized.startswith("../") or normalized == "..":
+            continue
+        target = (workspace / relative).resolve()
+        try:
+            target.relative_to(workspace)
+        except ValueError:
+            continue
+        if target.is_file() and normalized not in resolved:
+            resolved.append(normalized)
+    return resolved
+
+
 def repair_failed_check(ai, inspector, file_manager, computer, failed_check, attempt, original_instruction, protected_paths):
     print("\nMyDev AI is analysing the verification failure...")
+    failed_paths = identify_failed_source_paths(
+        failed_check["output"],
+        file_manager.get_workspace(),
+    )
     repair_instruction = f"""
 The project has a failed automated verification.
 
@@ -249,6 +338,9 @@ ORIGINAL USER REQUEST:
 FILES THE USER EXPLICITLY PROHIBITED FROM CHANGING:
 {", ".join(sorted(protected_paths)) if protected_paths else "None explicitly identified"}
 
+FILES DIRECTLY IDENTIFIED BY THE VERIFICATION ERROR:
+{", ".join(failed_paths) if failed_paths else "No source path could be identified automatically."}
+
 TASK:
 Analyse the failure and propose the smallest necessary code correction.
 
@@ -258,6 +350,8 @@ IMPORTANT:
 - Preserve existing working functionality.
 - The original user request and all its constraints remain binding during repair.
 - NEVER propose changes to any file listed as protected above.
+- When a failing source path is listed above, propose changes ONLY to those exact paths.
+- Do not replace a test file merely because it imports the file that actually failed to compile.
 - Fix test expectations when they conflict with the existing implementation contract; do not change production code merely to satisfy an incorrect test expectation.
 - Do not modify environment files or secrets.
 - Do not delete files.
@@ -273,10 +367,14 @@ IMPORTANT:
         computer,
         repair_instruction,
         protected_paths,
+        required_paths=failed_paths or None,
     )
 
 
-def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, protected_paths):
+def stream_and_apply_plan(
+    ai, inspector, file_manager, computer, instruction, protected_paths,
+    required_paths=None,
+):
     """Generate each planned file as an Ollama stream and type it into VS Code."""
     print("\nMyDev AI is analysing your project...")
     project_context = inspector.get_relevant_context(
@@ -285,6 +383,28 @@ def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, pr
     )
     print("Preparing a file plan...")
     plan = ai.plan_changes(instruction, project_context)
+
+    if required_paths:
+        allowed = {
+            str(path).replace("\\", "/").strip("/").casefold()
+            for path in required_paths
+        }
+        rejected_paths = [
+            change["path"]
+            for change in plan["files"]
+            if str(change["path"]).replace("\\", "/").strip("/").casefold()
+            not in allowed
+        ]
+        if rejected_paths:
+            print(
+                "\nBlocked repair targets not named by the verification error: "
+                + ", ".join(rejected_paths)
+            )
+        plan["files"] = [
+            change for change in plan["files"]
+            if str(change["path"]).replace("\\", "/").strip("/").casefold()
+            in allowed
+        ]
 
     print("\nDEVELOPMENT PLAN")
     print("=" * 60)
@@ -339,30 +459,93 @@ def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, pr
         try:
             file_manager.last_backup = None
             if action == "create":
-                target_directory = (file_manager.get_workspace() / path).resolve().parent
-                target_directory.mkdir(parents=True, exist_ok=True)
+                file_manager.create_empty_file(path)
+            else:
+                file_manager.backup_file(path)
+
+            fragments = []
+            change_request = {
+                "path": path,
+                "action": action,
+                "reason": change.get("reason", ""),
+            }
+
+            # Validate a small live-stream prefix before opening or clearing the
+            # editor. If the model starts in the wrong language, retry without
+            # exposing that response to the user's workspace.
+            stream = None
+            prefix = []
+            last_error = None
+            for generation_attempt in range(1, 4):
+                request_prompt = instruction
+                if generation_attempt > 1:
+                    request_prompt += (
+                        "\n\nMANDATORY REGENERATION: Your previous response began "
+                        f"with invalid source for {path}: {last_error}. "
+                        "Start immediately with valid source code for the target "
+                        "file's language. Do not output Python unless the target "
+                        "extension is .py. Do not output plans or explanations."
+                    )
+                    print(
+                        f"\nRetrying source generation "
+                        f"({generation_attempt}/3)..."
+                    )
+
+                candidate = iter(strip_markdown_fences(
+                    unwrap_serialized_source(
+                        normalize_escaped_newlines(
+                            ai.stream_file_content(
+                                request_prompt, project_context, change_request,
+                                retry=(generation_attempt > 1),
+                            )
+                        )
+                    )
+                ))
+                candidate_prefix = []
+                candidate_text = ""
+                try:
+                    while len(candidate_text) < 512 and "\n" not in candidate_text:
+                        fragment = next(candidate)
+                        candidate_prefix.append(fragment)
+                        candidate_text += fragment
+                    ai._validate_stream_prefix(path, candidate_text)
+                    stream = candidate
+                    prefix = candidate_prefix
+                    break
+                except StopIteration:
+                    if candidate_text.strip():
+                        try:
+                            ai._validate_stream_prefix(path, candidate_text)
+                            stream = iter(())
+                            prefix = candidate_prefix
+                            break
+                        except ValueError as exc:
+                            last_error = str(exc)
+                    else:
+                        last_error = "The model returned no usable source prefix."
+                except ValueError as exc:
+                    last_error = str(exc)
+
+            if stream is None:
+                raise RuntimeError(
+                    f"Could not generate valid {Path(path).suffix} source after "
+                    f"3 attempts. Last error: {last_error}"
+                )
 
             computer.prepare_file_for_stream(
                 path,
-                exists=(action == "replace"),
+                exists=True,
                 workspace=file_manager.get_workspace(),
             )
-            fragments = []
 
             def capture_stream():
-                raw_stream = ai.stream_file_content(
-                    instruction,
-                    project_context,
-                    {
-                        "path": path,
-                        "action": action,
-                        "reason": change.get("reason", ""),
-                    },
-                )
-                # Ollama models sometimes wrap source in Markdown fences despite
-                # the prompt. Strip only the outer fence while preserving live,
-                # incremental typing and the existing keyboard delay.
-                for fragment in strip_markdown_fences(unwrap_serialized_source(normalize_escaped_newlines(raw_stream))):
+                pending = "".join(prefix)
+                for fragment in prefix:
+                    fragments.append(fragment)
+                    yield fragment
+                for fragment in stream:
+                    pending += fragment
+                    ai._validate_stream_prefix(path, pending)
                     fragments.append(fragment)
                     yield fragment
 
@@ -381,55 +564,25 @@ def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, pr
 
             ai._validate_generated_content(path, content)
 
-            if action == "replace":
-                saved_path = file_manager.write_file(
-                    validation["path"],
-                    content,
-                    allow_overwrite=True,
-                    expected_action="replace",
-                )
-                computer.save_current_file()
-                if file_manager.read_file(path) != content:
-                    file_manager.write_file(
-                        validation["path"],
-                        content,
-                        allow_overwrite=True,
-                        expected_action="replace",
-                    )
-                    print(
-                        "The editor altered the streamed text while saving. "
-                        "The validated source was restored on disk; reload this tab."
-                    )
-            else:
-                target = (file_manager.get_workspace() / path).resolve()
-                computer.save_new_file(target)
-                if not target.is_file():
-                    raise RuntimeError(
-                        "VS Code did not create the approved file. "
-                        "The streamed editor contents remain unsaved."
-                    )
-                if file_manager.read_file(path) != content:
-                    # Preserve the exact validated stream even if VS Code applies
-                    # an editor transformation during Save As.
-                    saved_path = file_manager.write_file(
-                        validation["path"],
-                        content,
-                        allow_overwrite=True,
-                        expected_action="replace",
-                    )
-                    print(
-                        "The editor changed the text during Save As. "
-                        "The exact validated source was restored on disk; reload this tab."
-                    )
-                else:
-                    saved_path = str(target.relative_to(file_manager.get_workspace()))
-
+            # VS Code is the sole writer after live typing. Verify its saved
+            # contents instead of replacing the file behind the editor buffer.
+            saved_path = save_streamed_editor_file(
+                computer,
+                file_manager,
+                validation["path"],
+                content,
+            )
             print(f"\nSaved successfully: {saved_path}")
             if action == "replace" and file_manager.last_backup:
                 print(f"Previous version backed up to: {file_manager.last_backup}")
             applied += 1
 
         except (ValueError, OSError, RuntimeError) as exc:
+            if action == "create":
+                try:
+                    file_manager.remove_empty_file(path)
+                except (ValueError, OSError, RuntimeError):
+                    pass
             print(f"\nCould not complete live generation for {path}: {exc}")
             print(
                 "Any partially typed code is still unsaved in VS Code. "
@@ -594,6 +747,56 @@ def main():
                 print(f"\n--- {path} ---")
                 print(content)
                 print(f"\n--- END {path} ---")
+
+            elif command == "write-live":
+                if not argument:
+                    print("Usage: write-live <relative-file-path>")
+                    continue
+                if file_manager.get_workspace() is None:
+                    print("Select a workspace first.")
+                    continue
+
+                path = argument.strip('"').strip("'")
+                try:
+                    action = file_manager.get_write_action(path)
+                    file_manager.validate_write(path, action)
+                except (ValueError, OSError, RuntimeError) as exc:
+                    print(f"Cannot prepare target: {exc}")
+                    continue
+
+                print(f"\\nTarget file: {path}")
+                print(f"Action: {action.upper()}")
+                content = read_multiline(
+                    "Paste complete source code below (END alone finishes input)."
+                )
+                if content is None:
+                    continue
+                if not content.strip():
+                    print("No source code supplied. Nothing was changed.")
+                    continue
+                if len(content.encode("utf-8")) > file_manager.max_write_bytes:
+                    print(
+                        "Source exceeds the safe file-size limit "
+                        f"({file_manager.max_write_bytes} bytes). Nothing was changed."
+                    )
+                    continue
+                if action == "replace":
+                    print("The existing file will be backed up before VS Code is cleared.")
+                if not confirm(f"Type the supplied code into VS Code and save {path}?"):
+                    print("Live write cancelled.")
+                    continue
+
+                try:
+                    result = write_ready_code_live(file_manager, computer, path, content)
+                    print(f"\\nSaved and verified exactly: {result['path']}")
+                    if result["backup"]:
+                        print(f"Previous version backed up to: {result['backup']}")
+                except (ValueError, OSError, RuntimeError) as exc:
+                    print(f"\\nLive write failed: {exc}")
+                    print(
+                        "Check the VS Code tab before continuing. "
+                        "Partially typed text may still be in the editor."
+                    )
 
             elif command == "write":
                 if not argument:
