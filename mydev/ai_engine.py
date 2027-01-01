@@ -209,13 +209,13 @@ class AIEngine:
         suffix = PurePosixPath(path).suffix.lower()
         if suffix not in {".tsx", ".ts", ".jsx", ".js"}:
             return
-        lines = content.replace("\\r\\n", "\\n").replace("\\r", "\\n").splitlines()
+        lines = content.replace("\r\n", "\n").replace("\r", "\n").splitlines()
         first_source_line = next(
             (line.strip() for line in lines if line.strip()),
             "",
         )
         if first_source_line.startswith("{") or re.match(
-            r'^(?:"(?:summary|changes|path|action|content)"\\s*:|'
+            r'^(?:"(?:summary|changes|path|action|content)\s*:|'
             r"'(?:summary|changes|path|action|content)'\\s*:)",
             first_source_line,
         ):
