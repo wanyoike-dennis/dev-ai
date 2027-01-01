@@ -2,14 +2,12 @@ import sys
 import unittest
 from unittest.mock import MagicMock, patch
 
-clipboard = MagicMock()
-clipboard.paste.return_value = "saved clipboard"
-with patch.dict(sys.modules, {
-    "pyautogui": MagicMock(),
-    "pygetwindow": MagicMock(),
-    "pyperclip": clipboard,
-}):
-    from mydev.computer import Computer
+from mydev import computer as computer_module
+from mydev.computer import Computer
+
+clipboard = computer_module.pyperclip
+clipboard.copy = MagicMock()
+clipboard.paste = MagicMock(return_value="saved clipboard")
 
 
 class TestComputerStreaming(unittest.TestCase):
