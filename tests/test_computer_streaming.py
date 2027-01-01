@@ -75,6 +75,34 @@ class TestComputerStreaming(unittest.TestCase):
             ["home", "home", "delete", "tab"],
         )
 
+    def test_types_jsx_and_expression_symbols_with_shifted_keys(self):
+        expected = {
+            "<": ",",
+            ">": ".",
+            "{": "[",
+            "}": "]",
+            '"': "'",
+        }
+
+        with patch.object(computer_module.pyautogui, "hotkey") as keyboard_hotkey, \
+             patch.object(computer_module.pyautogui, "write") as keyboard_write:
+            for character in expected:
+                self.computer.type_character(character)
+
+        self.assertEqual(
+            keyboard_hotkey.call_args_list,
+            [unittest.mock.call("shift", key) for key in expected.values()],
+        )
+        keyboard_write.assert_not_called()
+
+    def test_types_regular_characters_without_shifted_key_mapping(self):
+        with patch.object(computer_module.pyautogui, "write") as keyboard_write, \
+             patch.object(computer_module.pyautogui, "hotkey") as keyboard_hotkey:
+            self.computer.type_character("p")
+
+        keyboard_write.assert_called_once_with("p")
+        keyboard_hotkey.assert_not_called()
+
     def test_press_delegates_to_real_pyautogui_keyboard_api(self):
         with patch.object(computer_module.pyautogui, "press") as keyboard_press:
             Computer.press(self.computer, "enter")
