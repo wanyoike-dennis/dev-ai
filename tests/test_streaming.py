@@ -148,7 +148,7 @@ class TestMarkdownFenceStreaming(unittest.TestCase):
     def test_accepts_normal_tsx_source_prefix(self):
         AIEngine._validate_stream_prefix(
             "src/Counter.tsx",
-            "import { useState } from 'react';\\n",
+            "import { useState } from 'react';\n",
         )
 
 if __name__ == "__main__":
