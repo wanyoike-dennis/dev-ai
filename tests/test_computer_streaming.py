@@ -75,6 +75,10 @@ class TestComputerStreaming(unittest.TestCase):
             ["home", "home", "delete", "tab"],
         )
 
+    def test_press_delegates_to_real_pyautogui_keyboard_api(self):
+        Computer.press(self.computer, "enter")
+        computer_module.pyautogui.press.assert_called_once_with("enter")
+
     def test_rejects_empty_stream(self):
         with self.assertRaises(RuntimeError):
             self.computer.type_code_stream([])
