@@ -248,10 +248,10 @@ class AIEngine:
                     "Generation stopped before the invalid line was typed."
                 )
             python_only = (
-                re.match(r"^(?:from\\s+[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*\\s+import\\s+)", stripped)
-                or re.match(r"^(?:async\\s+)?def\\s+[A-Za-z_]\\w*\\s*\\(", stripped)
-                or re.match(r"^(?:if|elif|else|for|while|try|except|finally|with)\\b.*:\\s*$", stripped)
-                or re.match(r"^print\\s*\\(", stripped)
+                re.match(r"^(?:from\s+[A-Za-z_]\w*(?:\\.[A-Za-z_]\w*)*\s+import\s+)", stripped)
+                or re.match(r"^(?:async\s+)?def\s+[A-Za-z_]\w*\s*\(", stripped)
+                or re.match(r"^(?:if|elif|else|for|while|try|except|finally|with)\\b.*:\s*$", stripped)
+                or re.match(r"^print\s*\(", stripped)
             )
             if python_only:
                 raise ValueError(
