@@ -48,7 +48,7 @@ class TestReadyCodeLive(unittest.TestCase):
     def test_create_types_literal_source_and_verifies_saved_file(self, save_file):
         manager = FakeFileManager("create")
         computer = MagicMock()
-        source = 'const answer = 42;\\nconsole.log(answer);'
+        source = 'const answer = 42;\nconsole.log(answer);'
         save_file.return_value = "src/example.ts"
 
         result = write_ready_code_live(manager, computer, "src/example.ts", source)
@@ -81,7 +81,7 @@ class TestReadyCodeLive(unittest.TestCase):
     def test_empty_source_is_rejected_before_file_access(self):
         manager = FakeFileManager()
         with self.assertRaisesRegex(ValueError, "No source code"):
-            write_ready_code_live(manager, MagicMock(), "empty.py", "  \\n")
+            write_ready_code_live(manager, MagicMock(), "empty.py", "  \n")
         self.assertEqual(manager.calls, [])
 
     def test_oversized_source_is_rejected_before_file_access(self):
