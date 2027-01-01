@@ -224,10 +224,11 @@ class AIEngine:
                 "response, not source code. Generation stopped before typing."
             )
 
-        python_start = (
-            first_source_line.startswith(("from ", "def ", "async def "))
-            or re.match(r"^(?:print\\s*\\(|(?:if|elif|else|for|while|try|except|finally|with)\\b)", first_source_line)
-        )
+        python_start = first_source_line.startswith((
+            "from ", "def ", "async def ", "print(", "if ", "elif ",
+            "else:", "for ", "while ", "try:", "except ", "finally:",
+            "with ",
+        ))
         if python_start:
             raise ValueError(
                 f"Generated {suffix} file '{path}' begins with Python syntax. "
@@ -258,9 +259,9 @@ class AIEngine:
                     "Generation stopped before the invalid line was typed."
                 )
             python_only = (
-                re.match(r"^(?:from\s+[A-Za-z_]\w*(?:\\.[A-Za-z_]\w*)*\s+import\s+)", stripped)
+                re.match(r"^(?:from\s+[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\s+import\s+)", stripped)
                 or re.match(r"^(?:async\s+)?def\s+[A-Za-z_]\w*\s*\(", stripped)
-                or re.match(r"^(?:if|elif|else|for|while|try|except|finally|with)\\b.*:\s*$", stripped)
+                or re.match(r"^(?:if|elif|else|for|while|try|except|finally|with)\b.*:\s*$", stripped)
                 or re.match(r"^print\s*\(", stripped)
             )
             if python_only:
