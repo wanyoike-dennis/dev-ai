@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pyautogui
 import pygetwindow
+import pyperclip
 
 
 pyautogui.FAILSAFE = True
@@ -119,31 +120,8 @@ class Computer:
         return indentation, position
 
     def set_line_indentation(self, line, line_index, previous_line):
-        indentation, content_position = self.calculate_indentation(line)
-
-        if line_index > 0 and indentation > 0:
-            # Only clear VS Code auto-indent when the source line actually
-            # requires indentation. Backspace on an unindented empty line
-            # joins it to the previous line (notably after TS/TSX imports).
-            # The first Home moves to the first non-whitespace character;
-            # the second moves to column zero.
-            self.press("home")
-            self.press("home")
-            self.hotkey("shift", "end")
-            self.press("backspace")
-
-        full_tabs = indentation // self.tab_size
-        remaining_spaces = indentation % self.tab_size
-
-        for _ in range(full_tabs):
-            self.press("tab")
-            self.pause(self.min_tab_delay, self.max_tab_delay)
-
-        for _ in range(remaining_spaces):
-            self.press("space")
-            self.pause(self.min_space_delay, self.max_space_delay)
-
-        return line[content_position:]
+        """Return source unchanged; streamed insertion must not use editor auto-indent."""
+        return line
 
     def type_code(self, code):
         if not self.focus_vscode():
@@ -276,75 +254,111 @@ class Computer:
                 "The remaining code was not typed."
             )
 
+    def _paste_stream_character(self, character):
+        """Insert one literal character without triggering VS Code type handlers."""
+        pyperclip.copy(character)
+        pyautogui.hotkey("ctrl", "v")
+
+        if character == " ":
+            self.pause(self.min_space_delay, self.max_space_delay)
+            return
+        if character == "\t":
+            self.pause(self.min_tab_delay, self.max_tab_delay)
+            return
+
+        self.pause(self.min_char_delay, self.max_char_delay)
+        if character in ".,;:!?":
+            self.pause(
+                self.min_punctuation_delay,
+                self.max_punctuation_delay,
+            )
+        elif character in "{}()[]<>\"'`":
+            self.pause(
+                self.min_symbol_delay,
+                self.max_symbol_delay,
+            )
+
+    def _type_stream_text(self, text):
+        for character in text:
+            self._ensure_stream_editor_focus()
+            self._paste_stream_character(character)
+
     def _type_stream_line(self, line, line_index, previous_line):
         self._ensure_stream_editor_focus()
-        content = self.set_line_indentation(
-            line,
-            line_index,
-            previous_line,
-        )
-        for character in content:
-            self.type_character(character)
-        self.press("enter")
+        self._type_stream_text(line)
+        # Paste a literal newline instead of pressing Enter. This prevents
+        # VS Code from injecting language-specific auto-indentation.
+        pyperclip.copy("\n")
+        pyautogui.hotkey("ctrl", "v")
         self.pause(self.min_line_delay, self.max_line_delay)
 
     def type_code_stream(self, chunks):
-        """Type streamed source fragments while retaining the configured delays."""
+        """Type source visibly, one literal character at a time, without editor rewrites."""
         pending = ""
         previous_line = ""
         line_index = 0
         received = False
 
-        for chunk in chunks:
-            self._ensure_stream_editor_focus()
-            if not isinstance(chunk, str):
-                raise ValueError("A streamed code fragment must be text.")
-            if not chunk:
-                continue
-            received = True
-            pending += chunk
+        try:
+            original_clipboard = pyperclip.paste()
+        except Exception as exc:
+            raise RuntimeError(
+                "MyDev could not access the system clipboard required for "
+                "literal live typing. No source was typed."
+            ) from exc
 
-            while True:
-                newline_positions = [
-                    position
-                    for position in (pending.find("\n"), pending.find("\r"))
-                    if position >= 0
-                ]
-                if not newline_positions:
-                    break
+        try:
+            for chunk in chunks:
+                self._ensure_stream_editor_focus()
+                if not isinstance(chunk, str):
+                    raise ValueError("A streamed code fragment must be text.")
+                if not chunk:
+                    continue
+                received = True
+                pending += chunk
 
-                newline_index = min(newline_positions)
-                if pending[newline_index] == "\r" and newline_index == len(pending) - 1:
-                    break
+                while True:
+                    newline_positions = [
+                        position
+                        for position in (pending.find("\\n"), pending.find("\\r"))
+                        if position >= 0
+                    ]
+                    if not newline_positions:
+                        break
 
-                line = pending[:newline_index]
-                separator_length = (
-                    2
-                    if pending[newline_index:newline_index + 2] == "\r\n"
-                    else 1
-                )
-                pending = pending[newline_index + separator_length:]
+                    newline_index = min(newline_positions)
+                    if pending[newline_index] == "\\r" and newline_index == len(pending) - 1:
+                        break
 
-                self._type_stream_line(line, line_index, previous_line)
-                previous_line = line
-                line_index += 1
+                    line = pending[:newline_index]
+                    separator_length = (
+                        2
+                        if pending[newline_index:newline_index + 2] == "\\r\\n"
+                        else 1
+                    )
+                    pending = pending[newline_index + separator_length:]
 
-        if not received:
-            raise RuntimeError("The AI did not stream any code.")
+                    self._type_stream_line(line, line_index, previous_line)
+                    previous_line = line
+                    line_index += 1
 
-        if pending.endswith("\r"):
-            pending = pending[:-1]
+            if not received:
+                raise RuntimeError("The AI did not stream any code.")
 
-        if pending:
-            content = self.set_line_indentation(
-                pending,
-                line_index,
-                previous_line,
-            )
-            for character in content:
-                self.type_character(character)
+            if pending.endswith("\\r"):
+                pending = pending[:-1]
 
-        self.pause(0.5, 1.0)
+            if pending:
+                self._ensure_stream_editor_focus()
+                self._type_stream_text(pending)
+
+            self.pause(0.5, 1.0)
+        finally:
+            try:
+                pyperclip.copy(original_clipboard)
+            except Exception:
+                # Clipboard restoration must not mask the actual typing error.
+                pass
 
     def save_current_file(self):
         pyautogui.hotkey("ctrl", "s")
