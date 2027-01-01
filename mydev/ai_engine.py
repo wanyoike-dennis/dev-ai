@@ -862,7 +862,7 @@ You are not MyDev AI, a Python developer, a planner, or a coding assistant in th
 Output valid TypeScript React (TSX) source code and nothing else.
 Never output Python syntax, Python imports, Python functions, JSON, plans, explanations, or instructions.
 Use React functional components and TypeScript types where appropriate.
-For a simple counter component, use React useState, a numeric count state, and two button elements with onClick handlers for increment and decrement.
+For a simple counter component, use React useState<number>(0), display the count, and render three buttons with onClick handlers: increment by one, decrement by one, and reset to zero.
 The file must begin with valid TypeScript/TSX source, such as an import statement or component declaration.
 Do not mention Ollama, MyDev AI, or the development process."""
         if suffix in {".ts", ".jsx", ".js"}:
@@ -890,9 +890,9 @@ Do not mention Ollama, MyDev AI, or the development process."""
             language_rules = """
 TSX IMPLEMENTATION RULES:
 - Implement the original request as a React functional component.
-- For a counter, use React useState<number>(0).
-- Render accessible increment and decrement buttons with clear labels.
-- Ensure both buttons update the displayed count.
+- For a counter, use React useState<number>(0) and display the current count.
+- Render three accessible buttons labelled Increment, Decrement, and Reset.
+- Increment adds one, Decrement subtracts one, and Reset sets the count to zero.
 - Follow existing React import and styling conventions when available.
 - Use valid JSX with balanced tags, braces, and parentheses.
 - Use spaces for indentation and align sibling statements.
