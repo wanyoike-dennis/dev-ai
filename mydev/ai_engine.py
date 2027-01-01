@@ -852,19 +852,27 @@ Rules:
         return {"summary": plan["summary"], "files": validated}
 
     @staticmethod
-    def _source_system_instructions(path):
-        """Use a target-language specialist prompt instead of the generic agent role."""
+    def _source_system_instructions(path, retry=False):
+        """Use a strict target-language prompt, strengthened after invalid output."""
         suffix = PurePosixPath(path.replace("\\\\", "/")).suffix.lower()
         if suffix == ".tsx":
-            return """You are an expert React and TypeScript code generator.
-Your ONLY task is to write the complete source code for the requested .tsx file.
-You are not MyDev AI, a Python developer, a planner, or a coding assistant in this task.
-Output valid TypeScript React (TSX) source code and nothing else.
-Never output Python syntax, Python imports, Python functions, JSON, plans, explanations, or instructions.
-Use React functional components and TypeScript types where appropriate.
-For a simple counter component, use React useState<number>(0), display the count, and render three buttons with onClick handlers: increment by one, decrement by one, and reset to zero.
-The file must begin with valid TypeScript/TSX source, such as an import statement or component declaration.
-Do not mention Ollama, MyDev AI, or the development process."""
+            if retry:
+                return """STRICT TSX SOURCE-ONLY MODE.
+Return the complete contents of one .tsx source file.
+Your response must be raw TypeScript React code, not a JSON object.
+The very first non-whitespace characters must be "import", "export", or a TypeScript declaration.
+Do not emit an opening brace for JSON. Do not emit keys such as summary, changes, path, action, or content.
+Do not quote or serialize the source code. Do not include Markdown fences.
+Implement a React counter using useState<number>(0), showing the count and three buttons:
+Increment adds one, Decrement subtracts one, Reset sets the count to zero.
+Use valid, balanced TSX and conventional indentation.
+Output code only."""
+            return """You are a TypeScript React source-code generator.
+Write the complete contents of the requested .tsx file and nothing else.
+Return raw TSX source code only. Never return JSON, a plan, metadata, an explanation, or Markdown fences.
+The response must start with an import, export, or TypeScript declaration.
+Use a React functional component. For a counter, use useState<number>(0), display the count, and provide Increment, Decrement, and Reset buttons with the requested behavior.
+Use valid, balanced JSX and conventional indentation."""
         if suffix in {".ts", ".jsx", ".js"}:
             language = {
                 ".ts": "TypeScript",
@@ -879,7 +887,7 @@ Do not mention Ollama, MyDev AI, or the development process."""
             )
         return SYSTEM_INSTRUCTIONS
 
-    def stream_file_content(self, prompt, project_context, change):
+    def stream_file_content(self, prompt, project_context, change, retry=False):
         """Yield source-code fragments directly from Ollama's streaming response."""
         path = change["path"]
         action = change["action"]
