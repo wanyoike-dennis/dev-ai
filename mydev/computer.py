@@ -121,15 +121,15 @@ class Computer:
     def set_line_indentation(self, line, line_index, previous_line):
         indentation, content_position = self.calculate_indentation(line)
 
-        if line_index > 0:
-            # VS Code's first Home moves to the first non-whitespace
-            # character. The second Home moves to column zero. Select the
-            # entire auto-indented line before applying source indentation.
+        if line_index > 0 and indentation > 0:
+            # Only clear VS Code auto-indent when the source line actually
+            # requires indentation. Backspace on an unindented empty line
+            # joins it to the previous line (notably after TS/TSX imports).
+            # The first Home moves to the first non-whitespace character;
+            # the second moves to column zero.
             self.press("home")
             self.press("home")
             self.hotkey("shift", "end")
-            # Remove VS Code's existing auto-indent before applying the
-            # exact indentation from the streamed source line.
             self.press("backspace")
 
         full_tabs = indentation // self.tab_size
