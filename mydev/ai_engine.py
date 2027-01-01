@@ -209,23 +209,49 @@ class AIEngine:
         suffix = PurePosixPath(path).suffix.lower()
         if suffix not in {".tsx", ".ts", ".jsx", ".js"}:
             return
-        lines = content.replace("\r\n", "\n").replace("\r", "\n").splitlines()
+        lines = content.replace("\\r\\n", "\\n").replace("\\r", "\\n").splitlines()
+        first_source_line = next(
+            (line.strip() for line in lines if line.strip()),
+            "",
+        )
+        if first_source_line.startswith("{") or re.match(
+            r'^(?:"(?:summary|changes|path|action|content)"\\s*:|'
+            r"'(?:summary|changes|path|action|content)'\\s*:)",
+            first_source_line,
+        ):
+            raise ValueError(
+                f"Generated {suffix} file '{path}' is a JSON plan or serialized "
+                "response, not source code. Generation stopped before typing."
+            )
+
+        valid_starts = (
+            "import ", "export ", "const ", "let ", "var ",
+            "function ", "async function ", "class ", "interface ",
+            "type ", "enum ", "namespace ", "declare ",
+            "//", "/*", "/**", "'use strict'", '"use strict"',
+            "'use client'", '"use client"',
+        )
+        if first_source_line and not first_source_line.startswith(valid_starts):
+            raise ValueError(
+                f"Generated {suffix} file '{path}' does not begin with a "
+                "recognisable TypeScript/JavaScript source declaration. "
+                "Generation stopped before typing."
+            )
+
         for line_number, line in enumerate(lines, start=1):
             stripped = line.strip()
             if not stripped:
                 continue
-            # "from ..." and "def ..." cannot begin valid TS/JS source lines;
-            # detect these as soon as the streamed prefix makes them clear.
             if stripped.startswith(("from ", "def ", "async def ")):
                 raise ValueError(
                     f"Generated {suffix} file '{path}' begins with Python syntax. "
                     "Generation stopped before the invalid line was typed."
                 )
             python_only = (
-                re.match(r"^(?:from\s+[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\s+import\s+)", stripped)
-                or re.match(r"^(?:async\s+)?def\s+[A-Za-z_]\w*\s*\(", stripped)
-                or re.match(r"^(?:if|elif|else|for|while|try|except|finally|with)\b.*:\s*$", stripped)
-                or re.match(r"^print\s*\(", stripped)
+                re.match(r"^(?:from\\s+[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*\\s+import\\s+)", stripped)
+                or re.match(r"^(?:async\\s+)?def\\s+[A-Za-z_]\\w*\\s*\\(", stripped)
+                or re.match(r"^(?:if|elif|else|for|while|try|except|finally|with)\\b.*:\\s*$", stripped)
+                or re.match(r"^print\\s*\\(", stripped)
             )
             if python_only:
                 raise ValueError(
