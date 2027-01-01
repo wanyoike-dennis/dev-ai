@@ -20,12 +20,18 @@ class TestComputerStreaming(unittest.TestCase):
     def setUp(self):
         self.computer = Computer.__new__(Computer)
         self.computer.tab_size = 4
+        self.computer.min_char_delay = 0.30
+        self.computer.max_char_delay = 0.45
+        self.computer.min_space_delay = 0.15
+        self.computer.max_space_delay = 0.25
         self.computer.min_line_delay = 0.8
         self.computer.max_line_delay = 1.2
         self.computer.min_tab_delay = 0.30
         self.computer.max_tab_delay = 0.45
-        self.computer.min_space_delay = 0.15
-        self.computer.max_space_delay = 0.25
+        self.computer.min_punctuation_delay = 0.35
+        self.computer.max_punctuation_delay = 0.55
+        self.computer.min_symbol_delay = 0.25
+        self.computer.max_symbol_delay = 0.40
         self.computer.pause = MagicMock()
         self.computer._ensure_stream_editor_focus = MagicMock()
         self.computer.type_character = MagicMock()
