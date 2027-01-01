@@ -130,7 +130,7 @@ class Computer:
             self.press("home")
             self.press("home")
             self.hotkey("shift", "end")
-            self.press("backspace")
+            self.press("delete")
 
         full_tabs = indentation // self.tab_size
         remaining_spaces = indentation % self.tab_size
