@@ -317,6 +317,10 @@ class Computer:
         )
         for character in content:
             self.type_character(character)
+        # Dismiss IntelliSense/inline completion before Enter. In VS Code,
+        # Enter can accept the highlighted completion (for example, append
+        # "arguments") instead of inserting a line break.
+        self.press("escape")
         self.press("enter")
         self.pause(self.min_line_delay, self.max_line_delay)
 
@@ -379,6 +383,9 @@ class Computer:
         self.pause(0.5, 1.0)
 
     def save_current_file(self):
+        # Never let a pending IntelliSense suggestion be committed by a save
+        # or subsequent editor action.
+        pyautogui.press("esc")
         pyautogui.hotkey("ctrl", "s")
         time.sleep(0.5)
 
