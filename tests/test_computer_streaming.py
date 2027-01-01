@@ -6,6 +6,7 @@ from mydev import computer as computer_module
 from mydev.computer import Computer
 
 clipboard = computer_module.pyperclip
+computer_module.pyautogui.hotkey = MagicMock()
 clipboard.copy = MagicMock()
 clipboard.paste = MagicMock(return_value="saved clipboard")
 
@@ -42,7 +43,7 @@ class TestComputerStreaming(unittest.TestCase):
         self.assertEqual(self.computer.type_character.call_count, 0)
         self.assertEqual(self.computer.press.call_count, 0)
         self.assertEqual(
-            self.computer.hotkey.call_args_list.count(unittest.mock.call("ctrl", "v")),
+            computer_module.pyautogui.hotkey.call_args_list.count(unittest.mock.call("ctrl", "v")),
             18,
         )
 
@@ -51,7 +52,7 @@ class TestComputerStreaming(unittest.TestCase):
         self.computer.type_code_stream([source])
         pasted = [call.args[0] for call in clipboard.copy.call_args_list]
         reconstructed = "".join(x for x in pasted if x != "saved clipboard")
-        self.assertEqual(reconstructed, source + "saved clipboard")
+        self.assertEqual(reconstructed, source)
         self.assertIn("<", pasted)
         self.assertIn(">", pasted)
 
