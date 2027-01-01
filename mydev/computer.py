@@ -120,8 +120,22 @@ class Computer:
         return indentation, position
 
     def set_line_indentation(self, line, line_index, previous_line):
-        """Return source unchanged; streamed insertion must not use editor auto-indent."""
-        return line
+        """Apply indentation for the legacy non-streaming writer."""
+        indentation, content_position = self.calculate_indentation(line)
+        if line_index > 0 and indentation > 0:
+            self.press("home")
+            self.press("home")
+            self.hotkey("shift", "end")
+            self.press("backspace")
+        full_tabs = indentation // self.tab_size
+        remaining_spaces = indentation % self.tab_size
+        for _ in range(full_tabs):
+            self.press("tab")
+            self.pause(self.min_tab_delay, self.max_tab_delay)
+        for _ in range(remaining_spaces):
+            self.press("space")
+            self.pause(self.min_space_delay, self.max_space_delay)
+        return line[content_position:]
 
     def type_code(self, code):
         if not self.focus_vscode():
