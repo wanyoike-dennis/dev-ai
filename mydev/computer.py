@@ -320,20 +320,20 @@ class Computer:
                 while True:
                     newline_positions = [
                         position
-                        for position in (pending.find("\\n"), pending.find("\\r"))
+                        for position in (pending.find("\n"), pending.find("\r"))
                         if position >= 0
                     ]
                     if not newline_positions:
                         break
 
                     newline_index = min(newline_positions)
-                    if pending[newline_index] == "\\r" and newline_index == len(pending) - 1:
+                    if pending[newline_index] == "\r" and newline_index == len(pending) - 1:
                         break
 
                     line = pending[:newline_index]
                     separator_length = (
                         2
-                        if pending[newline_index:newline_index + 2] == "\\r\\n"
+                        if pending[newline_index:newline_index + 2] == "\r\n"
                         else 1
                     )
                     pending = pending[newline_index + separator_length:]
@@ -345,7 +345,7 @@ class Computer:
             if not received:
                 raise RuntimeError("The AI did not stream any code.")
 
-            if pending.endswith("\\r"):
+            if pending.endswith("\r"):
                 pending = pending[:-1]
 
             if pending:
