@@ -39,6 +39,7 @@ DEVELOPMENT RULES:
 - Never propose deleting files.
 - Do not execute commands yourself.
 - Do not wrap file contents in Markdown code fences.
+- Never apply Markdown bold or italic formatting inside source code; do not emit emphasis delimiters such as *, **, _ or __ around identifiers, expressions or blocks.
 - Do not include explanatory text inside generated source files.
 - Never claim changes have already been applied or tested.
 """
