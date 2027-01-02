@@ -22,6 +22,7 @@ HELP = """
 AI:
   ask <instruction>       Ask MyDev AI
   develop <instruction>   Develop, test and fix code
+  write-live <instruction> Live-write code into VS Code
   reset                   Clear conversation history
   model                   Show local AI model
   test                    Test Ollama connection
@@ -636,9 +637,12 @@ def main():
                 print(answer)
                 print("-" * 60)
 
-            elif command == "develop":
+            elif command in {"develop", "write-live"}:
                 if not argument:
-                    print("Usage: develop <development request>")
+                    if command == "write-live":
+                        print("Usage: write-live <development request>")
+                    else:
+                        print("Usage: develop <development request>")
                     continue
                 if ai is None:
                     ai = AIEngine()
