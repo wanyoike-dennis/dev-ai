@@ -18,6 +18,38 @@ class TestKeyboardOnlyOperatingRules(unittest.TestCase):
             re.compile(r"(?im)^\s*(?:pyperclip|clipboard|pywin32clipboard)(?:\s|[<=>!~]|$)"),
         )
 
+
+    def test_live_workflows_share_editor_save_and_have_no_disk_write_fallback(self):
+        main_source = (ROOT / "mydev" / "main.py").read_text(encoding="utf-8")
+        tree = ast.parse(main_source, filename="mydev/main.py")
+        functions = {
+            node.name: node
+            for node in tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
+
+        for function_name in ("write_ready_code_live", "stream_and_apply_plan"):
+            with self.subTest(function=function_name):
+                function = functions[function_name]
+                calls = [
+                    node.func
+                    for node in ast.walk(function)
+                    if isinstance(node, ast.Call)
+                ]
+                direct_file_writes = [
+                    call
+                    for call in calls
+                    if isinstance(call, ast.Attribute)
+                    and call.attr == "write_file"
+                ]
+                shared_editor_save = any(
+                    isinstance(call, ast.Name)
+                    and call.id == "save_streamed_editor_file"
+                    for call in calls
+                )
+                self.assertEqual(direct_file_writes, [])
+                self.assertTrue(shared_editor_save)
+
     def test_production_modules_do_not_import_or_call_clipboard_apis(self):
         violations = []
         for path in sorted(PRODUCTION_DIR.rglob("*.py")):
