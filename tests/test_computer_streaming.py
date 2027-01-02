@@ -11,7 +11,7 @@ with patch.dict(
     },
 ):
     from mydev import computer as computer_module
-from mydev.computer import Computer
+    Computer = computer_module.Computer
 from mydev.streaming import normalize_escaped_newlines, strip_markdown_fences, unwrap_serialized_source
 
 
