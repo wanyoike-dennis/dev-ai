@@ -130,3 +130,43 @@ class TestMarkdownFenceStreaming(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestLanguageAwareSourceStream(unittest.TestCase):
+
+    def test_javascript_is_not_processed_by_python_escape_normalizer(self):
+        from mydev.streaming import prepare_source_stream
+        source = 'const message = "first\\nsecond";\nconst ratio = left / right;\n'
+        self.assertEqual("".join(prepare_source_stream([source], "src/app.js")), source)
+
+    def test_typescript_preserves_markdown_like_operators_and_identifiers(self):
+        from mydev.streaming import prepare_source_stream
+        source = "const product = left * right;\nconst power = base ** exponent;\nconst _private = 1;\n"
+        self.assertEqual("".join(prepare_source_stream([source], "src/app.ts")), source)
+
+    def test_kotlin_preserves_references_and_symbols(self):
+        from mydev.streaming import prepare_source_stream
+        source = 'val type = Receiver::class.java\nval label = "✕ ☰"\n'
+        self.assertEqual("".join(prepare_source_stream([source], "MainActivity.kt")), source)
+
+    def test_html_and_css_are_passed_through_without_rewriting(self):
+        from mydev.streaming import prepare_source_stream
+        html = '<div class="content" data-value="a_b">Hello</div>\n'
+        css = ".card { --surface-color: #151D2E; width: calc(100% - 2rem); }\n"
+        self.assertEqual("".join(prepare_source_stream([html], "index.html")), html)
+        self.assertEqual("".join(prepare_source_stream([css], "styles.css")), css)
+
+    def test_python_legacy_serialized_newline_handling_remains_enabled(self):
+        from mydev.streaming import prepare_source_stream
+        slash = chr(92)
+        source = "def ready():" + slash + "n    return True" + slash + "n"
+        self.assertEqual("".join(prepare_source_stream([source], "module.py")), "def ready():\n    return True\n")
+
+    def test_outer_markdown_fence_is_removed_for_any_language(self):
+        from mydev.streaming import prepare_source_stream
+        fence = chr(96) * 3
+        source = fence + "javascript\nconst ready = true;\n" + fence
+        self.assertEqual(
+            "".join(prepare_source_stream([source], "src/app.js")),
+            "const ready = true;\n",
+        )
+
