@@ -382,12 +382,15 @@ def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, pr
         try:
             file_manager.last_backup = None
             if action == "create":
-                target_directory = (file_manager.get_workspace() / path).resolve().parent
-                target_directory.mkdir(parents=True, exist_ok=True)
+                # Create an empty target first so both live workflows open and
+                # save the same real VS Code file with Ctrl+S.
+                file_manager.create_empty_file(path)
+            else:
+                file_manager.backup_file(path)
 
             computer.prepare_file_for_stream(
                 path,
-                exists=(action == "replace"),
+                exists=True,
                 workspace=file_manager.get_workspace(),
             )
             fragments = []
@@ -402,17 +405,15 @@ def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, pr
                         "reason": change.get("reason", ""),
                     },
                 )
-                # Ollama models sometimes wrap source in Markdown fences despite
-                # the prompt. Strip only the outer fence while preserving live,
-                # incremental typing and the existing keyboard delay.
+                # Strip only an outer Markdown fence. Source is still typed
+                # incrementally through keyboard events at the configured pace.
                 for fragment in prepare_source_stream(raw_stream, path):
                     fragments.append(fragment)
                     yield fragment
 
             print("\nStreaming source code into VS Code. Keep the editor focused.")
             computer.type_code_stream(capture_stream())
-            streamed_content = "".join(fragments)
-            content = streamed_content
+            content = "".join(fragments)
 
             if not content.strip() and Path(path).name != "__init__.py":
                 raise RuntimeError("The AI generated an empty file.")
@@ -424,55 +425,29 @@ def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, pr
 
             ai._validate_generated_content(path, content)
 
-            if action == "replace":
-                saved_path = file_manager.write_file(
-                    validation["path"],
-                    content,
-                    allow_overwrite=True,
-                    expected_action="replace",
-                )
-                computer.save_current_file()
-                if file_manager.read_file(path) != content:
-                    file_manager.write_file(
-                        validation["path"],
-                        content,
-                        allow_overwrite=True,
-                        expected_action="replace",
-                    )
-                    print(
-                        "The editor altered the streamed text while saving. "
-                        "The validated source was restored on disk; reload this tab."
-                    )
-            else:
-                target = (file_manager.get_workspace() / path).resolve()
-                computer.save_new_file(target)
-                if not target.is_file():
-                    raise RuntimeError(
-                        "VS Code did not create the approved file. "
-                        "The streamed editor contents remain unsaved."
-                    )
-                if file_manager.read_file(path) != content:
-                    # Preserve the exact validated stream even if VS Code applies
-                    # an editor transformation during Save As.
-                    saved_path = file_manager.write_file(
-                        validation["path"],
-                        content,
-                        allow_overwrite=True,
-                        expected_action="replace",
-                    )
-                    print(
-                        "The editor changed the text during Save As. "
-                        "The exact validated source was restored on disk; reload this tab."
-                    )
-                else:
-                    saved_path = str(target.relative_to(file_manager.get_workspace()))
+            # Both develop and write-live save only through VS Code and use
+            # the same exact-content verification path. Never repair a mismatch
+            # by writing generated source directly to disk.
+            saved_path = save_streamed_editor_file(
+                computer,
+                file_manager,
+                validation["path"],
+                content,
+            )
 
-            print(f"\nSaved successfully: {saved_path}")
+            print(f"\nSaved and verified exactly: {saved_path}")
             if action == "replace" and file_manager.last_backup:
                 print(f"Previous version backed up to: {file_manager.last_backup}")
             applied += 1
 
         except (ValueError, OSError, RuntimeError) as exc:
+            if action == "create":
+                try:
+                    # Remove only the still-empty placeholder; never discard
+                    # partially typed or saved source.
+                    file_manager.remove_empty_file(path)
+                except (ValueError, OSError, RuntimeError):
+                    pass
             print(f"\nCould not complete live generation for {path}: {exc}")
             print(
                 "Any partially typed code is still unsaved in VS Code. "
