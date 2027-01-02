@@ -54,7 +54,7 @@ class TestComputerStreaming(unittest.TestCase):
             ["enter", "enter"],
         )
 
-    def test_auto_indent_cleanup_backspaces_only_auto_indent(self):
+    def test_auto_indent_is_replaced_without_backspacing_newline(self):
         Computer.set_line_indentation(
             self.computer,
             "    return value",
