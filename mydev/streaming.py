@@ -322,3 +322,17 @@ def normalize_escaped_newlines(fragments: Iterable[str]) -> Iterator[str]:
 
     if buffer:
         yield buffer
+
+def prepare_source_stream(fragments: Iterable[str], path: str) -> Iterator[str]:
+    """Apply only source-safe stream handling, with legacy decoding limited to Python.
+
+    Other languages are passed through unchanged apart from optional outer
+    Markdown-fence removal. This prevents Python escape/comment heuristics from
+    rewriting JavaScript, Kotlin, HTML, CSS, SQL, and other source languages.
+    """
+    suffix = path.rsplit(".", 1)[-1].lower() if "." in path else ""
+    if suffix == "py":
+        fragments = normalize_escaped_newlines(fragments)
+        fragments = unwrap_serialized_source(fragments)
+    yield from strip_markdown_fences(fragments)
+
