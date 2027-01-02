@@ -296,6 +296,17 @@ class Computer:
         pyautogui.press(key)
 
     def hotkey(self, *keys):
+        normalized = {str(key).strip().lower() for key in keys}
+        has_control = bool(normalized & {"ctrl", "control", "cmd", "command"})
+        paste_shortcut = (
+            ("v" in normalized and has_control)
+            or ("insert" in normalized and "shift" in normalized)
+        )
+        if paste_shortcut:
+            raise ValueError(
+                "Clipboard paste shortcuts are disabled. "
+                "MyDev AI uses keyboard typing instead of paste operations."
+            )
         pyautogui.hotkey(*keys)
 
     def wait(self, seconds=1.0):
