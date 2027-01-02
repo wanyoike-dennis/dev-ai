@@ -39,7 +39,11 @@ DEVELOPMENT RULES:
 - Never propose deleting files.
 - Do not execute commands yourself.
 - Do not wrap file contents in Markdown code fences.
-- Never apply Markdown bold or italic formatting inside source code; do not emit emphasis delimiters such as *, **, _ or __ around identifiers, expressions or blocks.
+- Treat source code as literal text in the target programming language, not as Markdown.
+- Never add Markdown emphasis, bullets, headings, annotations, or presentation formatting to source code.
+- Preserve every required source character exactly, including operators, punctuation, quotes, backslashes, underscores, asterisks, angle brackets, braces, Unicode and whitespace.
+- Do not remove or rewrite characters merely because they resemble Markdown syntax.
+- Keep Markdown formatting out of all generated source, comments, string literals and templates unless the user's requested program explicitly requires those characters.
 - Do not include explanatory text inside generated source files.
 - Never claim changes have already been applied or tested.
 """
@@ -806,6 +810,11 @@ Generate the complete contents of this one file now.
 
 Requirements:
 - Output source code only, not JSON and not Markdown fences.
+- Write the file in the language indicated by its extension and project context.
+- Treat the complete response as literal source text; never use Markdown styling or presentation markers.
+- Preserve valid language syntax even when characters resemble Markdown (for example *, **, _, __, #, <, >, backticks and brackets).
+- Do not surround identifiers, expressions, statements or code blocks with emphasis markers.
+- Do not omit, duplicate, normalize or substitute source characters.
 - Do not include explanations or status messages.
 - Return the entire file, not a patch or excerpt.
 - Preserve the project's existing architecture and conventions.
