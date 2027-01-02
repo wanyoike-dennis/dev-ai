@@ -203,10 +203,12 @@ def write_ready_code_live(file_manager, computer, relative_path, content):
     action = file_manager.get_write_action(relative_path)
     validation = file_manager.validate_write(relative_path, action)
     file_manager.last_backup = None
+    placeholder_created = False
 
     try:
         if action == "create":
             file_manager.create_empty_file(relative_path)
+            placeholder_created = True
         else:
             file_manager.backup_file(relative_path)
 
@@ -222,7 +224,7 @@ def write_ready_code_live(file_manager, computer, relative_path, content):
         )
         return {"path": saved_path, "action": action, "backup": file_manager.last_backup}
     except Exception:
-        if action == "create":
+        if placeholder_created:
             try:
                 file_manager.remove_empty_file(relative_path)
             except (ValueError, OSError, RuntimeError):
@@ -379,12 +381,14 @@ def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, pr
             rejected += 1
             continue
 
+        placeholder_created = False
         try:
             file_manager.last_backup = None
             if action == "create":
                 # Create an empty target first so both live workflows open and
                 # save the same real VS Code file with Ctrl+S.
                 file_manager.create_empty_file(path)
+                placeholder_created = True
             else:
                 file_manager.backup_file(path)
 
@@ -441,7 +445,7 @@ def stream_and_apply_plan(ai, inspector, file_manager, computer, instruction, pr
             applied += 1
 
         except (ValueError, OSError, RuntimeError) as exc:
-            if action == "create":
+            if placeholder_created:
                 try:
                     # Remove only the still-empty placeholder; never discard
                     # partially typed or saved source.
