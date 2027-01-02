@@ -185,20 +185,15 @@ class Computer:
             pyautogui.write(str(relative_path).replace("\\", "/"), interval=0.02)
             pyautogui.press("enter")
             time.sleep(1.2)
-            active_window = pygetwindow.getActiveWindow()
-            if (
-                active_window
-                and Path(relative_path).name.lower() not in active_window.title.lower()
-            ):
-                raise RuntimeError(
-                    f"VS Code did not open the expected file: {relative_path}"
-                )
-            self._stream_expected_file = Path(relative_path).name.lower()
+            # pygetwindow exposes the application window title, not the
+            # active editor tab. VS Code can be configured to show only the
+            # workspace name there, so the title cannot reliably identify the
+            # file opened by Quick Open. Confirm the VS Code window still owns
+            # focus below; do not reject a valid tab based on its window title.
         else:
             pyautogui.hotkey("ctrl", "n")
             time.sleep(0.8)
-            self._stream_expected_file = None
-
+ 
         self._ensure_stream_editor_focus()
 
         # The caller has already obtained explicit approval to replace/create
@@ -215,12 +210,9 @@ class Computer:
                 "The remaining code was not typed."
             )
 
-        expected_file = getattr(self, "_stream_expected_file", None)
-        if expected_file and expected_file not in active_window.title.lower():
-            raise RuntimeError(
-                "The active VS Code tab changed during live generation. "
-                "The remaining code was not typed."
-            )
+        # The OS window title is not a dependable active-tab identifier.
+        # Keep checking that VS Code itself remains focused, without assuming
+        # its title contains the current editor filename.
 
     def _type_stream_line(self, line, line_index, previous_line):
         self._ensure_stream_editor_focus()
