@@ -59,7 +59,7 @@ class TestComputerStreaming(unittest.TestCase):
             self.computer,
             "    return value",
             2,
-            "",
+            "    if ready:",
         )
 
         press = self.computer.press
@@ -73,6 +73,33 @@ class TestComputerStreaming(unittest.TestCase):
         self.assertEqual(
             [call.args[0] for call in press.call_args_list],
             ["home", "home", "backspace", "tab"],
+        )
+
+    def test_blank_line_without_auto_indent_does_not_delete_newline(self):
+        Computer.set_line_indentation(
+            self.computer,
+            "",
+            1,
+            "print('ready')",
+        )
+
+        self.assertEqual(
+            [call.args[0] for call in self.computer.press.call_args_list],
+            ["home", "home"],
+        )
+        self.computer.hotkey.assert_called_once_with("shift", "end")
+
+    def test_blank_line_after_block_opener_clears_auto_indent(self):
+        Computer.set_line_indentation(
+            self.computer,
+            "",
+            1,
+            "def run():",
+        )
+
+        self.assertEqual(
+            [call.args[0] for call in self.computer.press.call_args_list],
+            ["home", "home", "backspace"],
         )
 
     def test_hotkey_blocks_clipboard_paste_shortcuts(self):
