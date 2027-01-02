@@ -97,6 +97,54 @@ class FileManager:
             raise ValueError("The target is not a regular file.")
         return "replace" if target.is_file() else "create"
 
+    def create_empty_file(self, relative_path):
+        """Create an exclusive empty placeholder for an approved live-generation target."""
+        target = self._resolve_path(relative_path)
+        if not self._is_supported(target):
+            raise ValueError("This file type is not supported.")
+        parent = target.parent.resolve()
+        try:
+            parent.relative_to(self.workspace)
+        except ValueError as exc:
+            raise ValueError("The target directory is outside the workspace.") from exc
+
+        parent.mkdir(parents=True, exist_ok=True)
+        target = self._resolve_path(relative_path)
+        if target.exists():
+            raise FileExistsError(
+                f"The target appeared before creation: {relative_path}. No file was changed."
+            )
+        try:
+            with target.open("x", encoding="utf-8", newline="") as created:
+                created.write("")
+        except FileExistsError:
+            raise FileExistsError(
+                f"The target appeared before creation: {relative_path}. No file was changed."
+            )
+        return str(target.relative_to(self.workspace))
+
+
+    def remove_empty_file(self, relative_path):
+        """Remove only an empty placeholder created for an unsuccessful generation."""
+        target = self._resolve_path(relative_path)
+        if target.is_file() and target.stat().st_size == 0:
+            target.unlink()
+            return True
+        return False
+
+
+    def backup_file(self, relative_path):
+        """Back up an existing approved file without changing its contents."""
+        target = self._resolve_path(relative_path)
+        if not target.is_file():
+            raise FileNotFoundError(f"File not found: {relative_path}")
+        if not self._is_supported(target):
+            raise ValueError("This file type is not supported.")
+
+        self.last_backup = self._create_backup(target)
+        return self.last_backup
+
+
     def validate_write(self, relative_path, action):
         if action not in {"create", "replace"}:
             raise ValueError("Write action must be create or replace.")
