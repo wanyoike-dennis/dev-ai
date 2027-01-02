@@ -75,6 +75,25 @@ class TestComputerStreaming(unittest.TestCase):
             ["home", "home", "backspace", "tab"],
         )
 
+    def test_hotkey_blocks_clipboard_paste_shortcuts(self):
+        paste_shortcuts = [
+            ("ctrl", "v"),
+            ("ctrl", "shift", "v"),
+            ("command", "v"),
+            ("shift", "insert"),
+        ]
+        with patch.object(computer_module.pyautogui, "hotkey") as send_hotkey:
+            for shortcut in paste_shortcuts:
+                with self.subTest(shortcut=shortcut):
+                    with self.assertRaisesRegex(ValueError, "Clipboard paste shortcuts are disabled"):
+                        Computer.hotkey(self.computer, *shortcut)
+            send_hotkey.assert_not_called()
+
+    def test_hotkey_allows_non_paste_shortcuts(self):
+        with patch.object(computer_module.pyautogui, "hotkey") as send_hotkey:
+            Computer.hotkey(self.computer, "ctrl", "s")
+            send_hotkey.assert_called_once_with("ctrl", "s")
+
     def test_rejects_empty_stream(self):
         with self.assertRaises(RuntimeError):
             self.computer.type_code_stream([])
