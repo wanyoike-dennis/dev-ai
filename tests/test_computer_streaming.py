@@ -165,5 +165,52 @@ class TestComputerStreaming(unittest.TestCase):
         )
 
 
+    def test_prepare_file_opens_absolute_target_and_checks_active_tab(self):
+        with patch.object(computer_module.pyautogui, "hotkey") as hotkey, \
+             patch.object(computer_module.pyautogui, "write") as write, \
+             patch.object(computer_module.pyautogui, "press") as press, \
+             patch.object(computer_module.time, "sleep"), \
+             patch.object(Computer, "focus_vscode", return_value=True), \
+             patch.object(Computer, "_ensure_stream_editor_focus"), \
+             patch.object(computer_module.pygetwindow, "getActiveWindow") as active_window:
+            active_window.return_value.title = "Example.kt - TrackIt - Visual Studio Code"
+            with patch("pathlib.Path.is_file", return_value=True):
+                Computer.prepare_file_for_stream(
+                    self.computer, "app/Example.kt", exists=True,
+                    workspace="C:/Projects/TrackIt"
+                )
+
+            hotkey.assert_any_call("ctrl", "o")
+            self.assertEqual(write.call_count, 1)
+            self.assertIn("Example.kt", write.call_args.args[0])
+            self.assertIn("C:", write.call_args.args[0])
+            self.assertEqual(
+                [call.args[0] for call in press.call_args_list],
+                ["enter", "backspace"],
+            )
+
+    def test_prepare_file_stops_if_requested_tab_did_not_open(self):
+        with patch.object(computer_module.pyautogui, "hotkey") as hotkey, \
+             patch.object(computer_module.pyautogui, "write"), \
+             patch.object(computer_module.pyautogui, "press") as press, \
+             patch.object(computer_module.time, "sleep"), \
+             patch.object(Computer, "focus_vscode", return_value=True), \
+             patch.object(Computer, "_ensure_stream_editor_focus"), \
+             patch.object(computer_module.pygetwindow, "getActiveWindow") as active_window:
+            active_window.return_value.title = "Untitled-1 - Visual Studio Code"
+            with patch("pathlib.Path.is_file", return_value=True):
+                with self.assertRaisesRegex(RuntimeError, "did not open the requested file"):
+                    Computer.prepare_file_for_stream(
+                        self.computer, "app/Example.kt", exists=True,
+                        workspace="C:/Projects/TrackIt"
+                    )
+
+            self.assertEqual(
+                [call.args[0] for call in press.call_args_list],
+                ["enter"],
+            )
+            hotkey.assert_called_once_with("ctrl", "o")
+
+
 if __name__ == "__main__":
     unittest.main()
