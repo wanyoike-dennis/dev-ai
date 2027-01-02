@@ -54,61 +54,50 @@ class TestComputerStreaming(unittest.TestCase):
             ["enter", "enter"],
         )
 
-    def test_auto_indent_is_replaced_without_backspacing_newline(self):
-        Computer.set_line_indentation(
+    def test_source_spaces_are_typed_exactly_without_editor_cleanup(self):
+        result = Computer.set_line_indentation(
             self.computer,
             "    return value",
             2,
             "    if ready:",
         )
 
+        self.assertEqual(result, "return value")
         self.assertEqual(
-            [call.args[0] for call in self.computer.press.call_args_list],
-            ["home", "home", "delete", "tab"],
+            [call.args[0] for call in self.computer.type_character.call_args_list],
+            [" ", " ", " ", " "],
         )
-        self.computer.hotkey.assert_called_once_with("shift", "end")
+        self.computer.press.assert_not_called()
+        self.computer.hotkey.assert_not_called()
 
-    def test_line_after_unindented_statement_preserves_newline(self):
-        Computer.set_line_indentation(
+    def test_source_tabs_are_typed_as_tabs_without_editor_cleanup(self):
+        result = Computer.set_line_indentation(
             self.computer,
-            "next_call()",
+            "\t\treturn value",
             1,
-            "first_call()",
+            "if ready:",
         )
 
+        self.assertEqual(result, "return value")
         self.assertEqual(
-            [call.args[0] for call in self.computer.press.call_args_list],
-            ["home", "home", "delete"],
+            [call.args[0] for call in self.computer.type_character.call_args_list],
+            ["\t", "\t"],
         )
-        self.computer.hotkey.assert_called_once_with("shift", "end")
+        self.computer.press.assert_not_called()
+        self.computer.hotkey.assert_not_called()
 
-    def test_blank_line_without_auto_indent_does_not_backspace(self):
-        Computer.set_line_indentation(
+    def test_blank_line_does_not_send_indentation_or_editor_cleanup(self):
+        result = Computer.set_line_indentation(
             self.computer,
             "",
             1,
             "print('ready')",
         )
 
-        self.assertEqual(
-            [call.args[0] for call in self.computer.press.call_args_list],
-            ["home", "home", "delete"],
-        )
-        self.computer.hotkey.assert_called_once_with("shift", "end")
-
-    def test_blank_line_after_block_opener_removes_only_auto_indent(self):
-        Computer.set_line_indentation(
-            self.computer,
-            "",
-            1,
-            "def run():",
-        )
-
-        self.assertEqual(
-            [call.args[0] for call in self.computer.press.call_args_list],
-            ["home", "home", "delete"],
-        )
-        self.computer.hotkey.assert_called_once_with("shift", "end")
+        self.assertEqual(result, "")
+        self.computer.type_character.assert_not_called()
+        self.computer.press.assert_not_called()
+        self.computer.hotkey.assert_not_called()
 
     def test_hotkey_blocks_clipboard_paste_shortcuts(self):
         paste_shortcuts = [
