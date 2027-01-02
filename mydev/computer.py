@@ -118,17 +118,25 @@ class Computer:
         indentation, content_position = self.calculate_indentation(line)
 
         if line_index > 0:
-            # VS Code may insert indentation automatically after Enter. Its
-            # auto-indent can persist across blank lines, so deciding whether
-            # to clear it from the previous source line is unreliable.
-            # Always select the current line from column zero before applying
-            # the exact indentation supplied by the model.
+            # VS Code may auto-indent a new line. Move to column zero and
+            # select the current line, but only backspace when VS Code would
+            # actually have inserted indentation. Backspacing an empty line
+            # with no auto-indent deletes the preceding newline and merges
+            # source lines together.
             self.press("home")
             self.press("home")
             self.hotkey("shift", "end")
-            # Remove VS Code's existing auto-indent before applying the
-            # exact indentation from the streamed source line.
-            self.press("backspace")
+
+            previous_indent, previous_position = self.calculate_indentation(
+                previous_line
+            )
+            previous_content = previous_line[previous_position:].rstrip()
+            auto_indent = previous_indent
+            if previous_content.endswith((":", "{")):
+                auto_indent += self.tab_size
+
+            if auto_indent > 0:
+                self.press("backspace")
 
         full_tabs = indentation // self.tab_size
         remaining_spaces = indentation % self.tab_size
@@ -259,7 +267,10 @@ class Computer:
                 pending = pending[newline_index + separator_length:]
 
                 self._type_stream_line(line, line_index, previous_line)
-                previous_line = line
+                # Keep the last non-empty source line so blank lines do not
+                # erase the indentation context VS Code carries forward.
+                if line.strip():
+                    previous_line = line
                 line_index += 1
 
         if not received:
