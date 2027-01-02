@@ -54,7 +54,7 @@ class TestComputerStreaming(unittest.TestCase):
             ["enter", "enter"],
         )
 
-    def test_auto_indent_cleanup_clears_current_line_without_merging_lines(self):
+    def test_auto_indent_cleanup_backspaces_only_auto_indent(self):
         Computer.set_line_indentation(
             self.computer,
             "    return value",
@@ -62,20 +62,24 @@ class TestComputerStreaming(unittest.TestCase):
             "    if ready:",
         )
 
-        press = self.computer.press
-        hotkey = self.computer.hotkey
-
         self.assertEqual(
-            [call.args[0] for call in press.call_args_list[:2]],
-            ["home", "home"],
+            [call.args[0] for call in self.computer.press.call_args_list],
+            ["backspace"] * 8 + ["tab"],
         )
-        hotkey.assert_called_once_with("shift", "end")
-        self.assertEqual(
-            [call.args[0] for call in press.call_args_list],
-            ["home", "home", "backspace", "tab"],
+        self.computer.hotkey.assert_not_called()
+
+    def test_line_after_unindented_statement_preserves_newline(self):
+        Computer.set_line_indentation(
+            self.computer,
+            "next_call()",
+            1,
+            "first_call()",
         )
 
-    def test_blank_line_without_auto_indent_does_not_delete_newline(self):
+        self.assertEqual(self.computer.press.call_args_list, [])
+        self.computer.hotkey.assert_not_called()
+
+    def test_blank_line_without_auto_indent_does_not_backspace(self):
         Computer.set_line_indentation(
             self.computer,
             "",
@@ -83,13 +87,10 @@ class TestComputerStreaming(unittest.TestCase):
             "print('ready')",
         )
 
-        self.assertEqual(
-            [call.args[0] for call in self.computer.press.call_args_list],
-            ["home", "home"],
-        )
-        self.computer.hotkey.assert_called_once_with("shift", "end")
+        self.assertEqual(self.computer.press.call_args_list, [])
+        self.computer.hotkey.assert_not_called()
 
-    def test_blank_line_after_block_opener_clears_auto_indent(self):
+    def test_blank_line_after_block_opener_removes_only_auto_indent(self):
         Computer.set_line_indentation(
             self.computer,
             "",
@@ -99,8 +100,9 @@ class TestComputerStreaming(unittest.TestCase):
 
         self.assertEqual(
             [call.args[0] for call in self.computer.press.call_args_list],
-            ["home", "home", "backspace"],
+            ["backspace"] * 4,
         )
+        self.computer.hotkey.assert_not_called()
 
     def test_hotkey_blocks_clipboard_paste_shortcuts(self):
         paste_shortcuts = [
