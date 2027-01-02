@@ -7,7 +7,8 @@ from mydev.computer import Computer
 from mydev.project import ProjectInspector
 from mydev.file_manager import FileManager
 from mydev.terminal import TerminalManager
-from mydev.streaming import prepare_source_stream
+from mydev.streaming import normalize_escaped_newlines, strip_markdown_fences, unwrap_serialized_source
+from mydev.live_save import save_streamed_editor_file
 
 
 MAX_REPAIR_ATTEMPTS = 2
@@ -22,7 +23,6 @@ HELP = """
 AI:
   ask <instruction>       Ask MyDev AI
   develop <instruction>   Develop, test and fix code
-  write-live <instruction> Live-write code into VS Code
   reset                   Clear conversation history
   model                   Show local AI model
   test                    Test Ollama connection
@@ -186,6 +186,48 @@ def apply_proposal(proposal, file_manager, protected_paths=None):
             skipped += 1
 
     return {"applied": applied, "rejected": rejected, "skipped": skipped}
+
+
+def write_ready_code_live(file_manager, computer, relative_path, content):
+    """Type user-supplied source into VS Code and verify the exact saved file."""
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("No source code was supplied.")
+
+    content_size = len(content.encode("utf-8"))
+    if content_size > file_manager.max_write_bytes:
+        raise ValueError(
+            f"Source is too large ({content_size} bytes; "
+            f"limit is {file_manager.max_write_bytes} bytes)."
+        )
+
+    action = file_manager.get_write_action(relative_path)
+    validation = file_manager.validate_write(relative_path, action)
+    file_manager.last_backup = None
+
+    try:
+        if action == "create":
+            file_manager.create_empty_file(relative_path)
+        else:
+            file_manager.backup_file(relative_path)
+
+        computer.prepare_file_for_stream(
+            relative_path,
+            exists=True,
+            workspace=file_manager.get_workspace(),
+        )
+        print("\\nTyping your supplied source into VS Code. Keep the editor focused.")
+        computer.type_code_stream(iter([content]))
+        saved_path = save_streamed_editor_file(
+            computer, file_manager, validation["path"], content
+        )
+        return {"path": saved_path, "action": action, "backup": file_manager.last_backup}
+    except Exception:
+        if action == "create":
+            try:
+                file_manager.remove_empty_file(relative_path)
+            except (ValueError, OSError, RuntimeError):
+                pass
+        raise
 
 
 def run_checks(terminal, selected_checks=None):
@@ -639,18 +681,53 @@ def main():
 
             elif command == "write-live":
                 if not argument:
-                    print("Usage: write-live <text>")
+                    print("Usage: write-live <relative-file-path>")
                     continue
-                if ai is None:
-                    ai = AIEngine()
-                print(f"Sending your text to Ollama ({ai.get_model()})...")
-                if not computer.focus_vscode():
+                if file_manager.get_workspace() is None:
+                    print("Select a workspace first.")
                     continue
-                print("Ollama is generating code. Keep the VS Code editor focused.")
-                computer.type_code_stream(
-                    prepare_source_stream(ai.stream_code(argument), "generated.txt")
+
+                path = argument.strip('"').strip("'")
+                try:
+                    action = file_manager.get_write_action(path)
+                    file_manager.validate_write(path, action)
+                except (ValueError, OSError, RuntimeError) as exc:
+                    print(f"Cannot prepare target: {exc}")
+                    continue
+
+                print(f"\\nTarget file: {path}")
+                print(f"Action: {action.upper()}")
+                content = read_multiline(
+                    "Paste complete source code below (END alone finishes input)."
                 )
-                print("\nLive typing completed. Review the generated code in VS Code.")
+                if content is None:
+                    continue
+                if not content.strip():
+                    print("No source code supplied. Nothing was changed.")
+                    continue
+                if len(content.encode("utf-8")) > file_manager.max_write_bytes:
+                    print(
+                        "Source exceeds the safe file-size limit "
+                        f"({file_manager.max_write_bytes} bytes). Nothing was changed."
+                    )
+                    continue
+                if action == "replace":
+                    print("The existing file will be backed up before VS Code is cleared.")
+                if not confirm(f"Type the supplied code into VS Code and save {path}?"):
+                    print("Live write cancelled.")
+                    continue
+
+                try:
+                    result = write_ready_code_live(file_manager, computer, path, content)
+                    print(f"\\nSaved and verified exactly: {result['path']}")
+                    if result["backup"]:
+                        print(f"Previous version backed up to: {result['backup']}")
+                except (ValueError, OSError, RuntimeError) as exc:
+                    print(f"\\nLive write failed: {exc}")
+                    print(
+                        "Check the VS Code tab before continuing. "
+                        "Partially typed text may still be in the editor."
+                    )
 
             elif command == "develop":
                 if not argument:
