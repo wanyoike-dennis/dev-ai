@@ -7,11 +7,15 @@ from mydev.live_save import save_streamed_editor_file
 
 
 class FakeComputer:
-    def __init__(self):
+    def __init__(self, path=None, content=None):
         self.save_calls = 0
+        self.path = Path(path) if path is not None else None
+        self.content = content
 
     def save_current_file(self):
         self.save_calls += 1
+        if self.path is not None:
+            self.path.write_text(self.content, encoding="utf-8")
 
 
 class FakeFileManager:
@@ -26,9 +30,9 @@ class TestLiveSave(unittest.TestCase):
     def test_saves_through_editor_then_verifies_exact_contents(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "example.py"
+            target.write_text("", encoding="utf-8")
             expected = "def run():\n    return 42\n"
-            target.write_text(expected, encoding="utf-8")
-            computer = FakeComputer()
+            computer = FakeComputer(target, expected)
             manager = FakeFileManager(target)
 
             result = save_streamed_editor_file(
@@ -37,6 +41,7 @@ class TestLiveSave(unittest.TestCase):
 
             self.assertEqual(result, "example.py")
             self.assertEqual(computer.save_calls, 1)
+            self.assertEqual(target.read_text(encoding="utf-8"), expected)
 
     def test_reports_mismatch_without_overwriting_the_file(self):
         with tempfile.TemporaryDirectory() as directory:
