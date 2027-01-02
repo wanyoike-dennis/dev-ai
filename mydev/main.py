@@ -637,12 +637,24 @@ def main():
                 print(answer)
                 print("-" * 60)
 
-            elif command in {"develop", "write-live"}:
+            elif command == "write-live":
                 if not argument:
-                    if command == "write-live":
-                        print("Usage: write-live <development request>")
-                    else:
-                        print("Usage: develop <development request>")
+                    print("Usage: write-live <text>")
+                    continue
+                if ai is None:
+                    ai = AIEngine()
+                print(f"Sending your text to Ollama ({ai.get_model()})...")
+                if not computer.focus_vscode():
+                    continue
+                print("Ollama is generating code. Keep the VS Code editor focused.")
+                computer.type_code_stream(
+                    prepare_source_stream(ai.stream_code(argument), "generated.txt")
+                )
+                print("\nLive typing completed. Review the generated code in VS Code.")
+
+            elif command == "develop":
+                if not argument:
+                    print("Usage: develop <development request>")
                     continue
                 if ai is None:
                     ai = AIEngine()
