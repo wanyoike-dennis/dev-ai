@@ -3,25 +3,24 @@ from collections.abc import Iterable, Iterator
 
 
 # Markdown emphasis sometimes leaks into local-model source output even when
-# fenced code blocks have already been removed. Only remove delimiters that
-# have clear Markdown boundaries; ordinary operators such as * and ** remain.
+# fenced code blocks have already been removed. Keep ordinary operators intact.
 _BOLD_OR_ITALIC = re.compile(
-    r"(?<![A-Za-z0-9_*])(\\*{1,2})(?=\\S)(.+?)(?<=\\S)\\1(?![A-Za-z0-9_*])"
+    r"(?<![A-Za-z0-9_*])(\*{1,2})(?=\S)(.+?)(?<=\S)\1(?![A-Za-z0-9_*])"
 )
 _SPACED_UNDERSCORE_EMPHASIS = re.compile(
-    r"(?<![A-Za-z0-9_])_([A-Za-z][A-Za-z0-9]*)[ \\t]+_(?![A-Za-z0-9_])"
+    r"(?<![A-Za-z0-9_])_([A-Za-z][A-Za-z0-9]*)[ \t]+_(?![A-Za-z0-9_])"
 )
-_BOLD_BEFORE_BLOCK = re.compile(r"(?<=\\w)\\*\\*(?=\\{)")
-_BOLD_AFTER_TOKEN = re.compile(r"(?<=\\w)\\*\\*(?=[.,;:!?)}\\]])")
-_TRAILING_BOLD_BEFORE_CLOSER = re.compile(r"(?<![A-Za-z0-9_])\\*\\*(?=[)}\\]])")
+_BOLD_BEFORE_BLOCK = re.compile(r"(?<=\w)\*\*(?=\{)")
+_BOLD_AFTER_TOKEN = re.compile(r"(?<=\w)\*\*(?=[.,;:!?)}\]])")
+_TRAILING_BOLD_BEFORE_CLOSER = re.compile(r"(?<![A-Za-z0-9_])\*\*(?=[)}\]])")
 
 
 def _clean_code_segment(segment: str) -> str:
     previous = None
     while previous != segment:
         previous = segment
-        segment = _BOLD_OR_ITALIC.sub(r"\\2", segment)
-        segment = _SPACED_UNDERSCORE_EMPHASIS.sub(r"\\1", segment)
+        segment = _BOLD_OR_ITALIC.sub(r"\2", segment)
+        segment = _SPACED_UNDERSCORE_EMPHASIS.sub(r"\1", segment)
         segment = _BOLD_BEFORE_BLOCK.sub("", segment)
         segment = _BOLD_AFTER_TOKEN.sub("", segment)
         segment = _TRAILING_BOLD_BEFORE_CLOSER.sub("", segment)
@@ -39,13 +38,13 @@ def _clean_line(line: str) -> str:
             output.append(character)
             if escaped:
                 escaped = False
-            elif character == "\\\\":
+            elif character == "\\":
                 escaped = True
             elif character == quote:
                 quote = None
             continue
 
-        if character in {"\\'", '"', "`"}:
+        if character in {"'", '"', chr(96)}:
             output.append(_clean_code_segment("".join(segment)))
             segment.clear()
             quote = character
@@ -55,6 +54,7 @@ def _clean_line(line: str) -> str:
 
     output.append(_clean_code_segment("".join(segment)))
     return "".join(output)
+
 
 def strip_markdown_emphasis(fragments: Iterable[str]) -> Iterator[str]:
     """Remove leaked inline Markdown emphasis while streaming complete lines.
