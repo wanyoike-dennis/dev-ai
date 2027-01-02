@@ -185,24 +185,40 @@ class Computer:
         print("Typing completed. File saved.")
 
     def prepare_file_for_stream(self, relative_path, exists, workspace=None):
-        """Open the intended file in the VS Code window for the selected workspace."""
+        """Open and verify the exact workspace file before typing source."""
+        if workspace is None:
+            raise ValueError("A workspace path is required to open the target file.")
+
+        target_path = (Path(workspace) / relative_path).resolve()
+        if not target_path.is_file():
+            raise FileNotFoundError(
+                f"The target file does not exist on disk: {target_path}"
+            )
+
         if not self.focus_vscode(workspace=workspace):
             raise RuntimeError("VS Code could not be focused.")
 
-        if exists:
-            pyautogui.hotkey("ctrl", "p")
-            time.sleep(0.4)
-            pyautogui.write(str(relative_path).replace("\\", "/"), interval=0.02)
-            pyautogui.press("enter")
-            time.sleep(1.2)
-        else:
-            pyautogui.hotkey("ctrl", "n")
-            time.sleep(0.8)
- 
-        self._ensure_stream_editor_focus()
+        # Open the actual file through VS Code's Open File dialog. Quick Open
+        # can leave the previous/untitled editor active when a path is not
+        # resolved; typing must never continue in that editor.
+        pyautogui.hotkey("ctrl", "o")
+        time.sleep(0.8)
+        pyautogui.write(str(target_path), interval=0.02)
+        pyautogui.press("enter")
+        time.sleep(1.5)
 
-        # The caller has already obtained explicit approval to replace/create
-        # this file. The existing file on disk is not saved over until validation.
+        self._ensure_stream_editor_focus()
+        active_window = pygetwindow.getActiveWindow()
+        expected_name = target_path.name.casefold()
+        if active_window is None or expected_name not in active_window.title.casefold():
+            actual_title = active_window.title if active_window is not None else "No active window"
+            raise RuntimeError(
+                f"VS Code did not open the requested file '{target_path.name}'. "
+                f"Active window: {actual_title!r}. No source was typed."
+            )
+
+        # The caller has already created/backed up the target. Clear only after
+        # confirming that the intended file is the active VS Code document.
         pyautogui.hotkey("ctrl", "a")
         pyautogui.press("backspace")
         time.sleep(0.2)
