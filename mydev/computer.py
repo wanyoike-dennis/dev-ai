@@ -118,24 +118,26 @@ class Computer:
         indentation, content_position = self.calculate_indentation(line)
 
         if line_index > 0:
-            # VS Code may auto-indent a new line. Move to column zero and
-            # select the current line, but only backspace when VS Code would
-            # actually have inserted indentation. Backspacing an empty line
-            # with no auto-indent deletes the preceding newline and merges
-            # source lines together.
-            self.press("home")
-            self.press("home")
-            self.hotkey("shift", "end")
-
+            # After Enter, VS Code leaves the caret after its auto-indent.
+            # Remove only the indentation characters immediately before the
+            # caret. Never select the whole empty line: Backspace on an empty
+            # selection at column zero deletes the preceding newline.
             previous_indent, previous_position = self.calculate_indentation(
                 previous_line
             )
             previous_content = previous_line[previous_position:].rstrip()
             auto_indent = previous_indent
-            if previous_content.endswith((":", "{")):
-                auto_indent += self.tab_size
+            auto_indent_characters = previous_position
 
-            if auto_indent > 0:
+            if previous_content.endswith((":", "{")):
+                if previous_line[:previous_position].startswith("\t"):
+                    auto_indent += self.tab_size
+                    auto_indent_characters += 1
+                else:
+                    auto_indent += self.tab_size
+                    auto_indent_characters += self.tab_size
+
+            for _ in range(auto_indent_characters):
                 self.press("backspace")
 
         full_tabs = indentation // self.tab_size
