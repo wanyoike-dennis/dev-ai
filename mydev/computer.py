@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pyautogui
 import pygetwindow
+import pyperclip
 
 
 pyautogui.FAILSAFE = True
@@ -185,11 +186,7 @@ class Computer:
             pyautogui.write(str(relative_path).replace("\\", "/"), interval=0.02)
             pyautogui.press("enter")
             time.sleep(1.2)
-            # pygetwindow exposes the application window title, not the
-            # active editor tab. VS Code can be configured to show only the
-            # workspace name there, so the title cannot reliably identify the
-            # file opened by Quick Open. Confirm the VS Code window still owns
-            # focus below; do not reject a valid tab based on its window title.
+            self._verify_active_editor_path(relative_path, workspace)
         else:
             pyautogui.hotkey("ctrl", "n")
             time.sleep(0.8)
@@ -201,6 +198,45 @@ class Computer:
         pyautogui.hotkey("ctrl", "a")
         pyautogui.press("backspace")
         time.sleep(0.2)
+
+    def _verify_active_editor_path(self, relative_path, workspace):
+        """Verify the active VS Code editor file without relying on window titles."""
+        try:
+            previous_clipboard = pyperclip.paste()
+        except Exception as exc:
+            raise RuntimeError(
+                "Could not access the clipboard to verify the active VS Code file."
+            ) from exc
+
+        active_path = ""
+        try:
+            pyautogui.hotkey("ctrl", "shift", "p")
+            time.sleep(0.3)
+            pyautogui.write(
+                "File: Copy Path of Active File",
+                interval=0.02,
+            )
+            pyautogui.press("enter")
+            time.sleep(0.3)
+            active_path = pyperclip.paste().strip().strip('"')
+        finally:
+            try:
+                pyperclip.copy(previous_clipboard)
+            except Exception:
+                pass
+
+        expected = (Path(workspace) / relative_path).resolve()
+        try:
+            actual = Path(active_path).resolve()
+        except (OSError, RuntimeError, ValueError):
+            actual = None
+
+        if not active_path or actual != expected:
+            raise RuntimeError(
+                "VS Code opened a different file than requested. "
+                f"Expected: {expected}. Active editor: {active_path or 'unknown'}. "
+                "No source was typed."
+            )
 
     def _ensure_stream_editor_focus(self):
         active_window = pygetwindow.getActiveWindow()
