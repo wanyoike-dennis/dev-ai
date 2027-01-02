@@ -123,13 +123,6 @@ class Computer:
             # inserted on this new line. Delete removes that selection, but
             # unlike Backspace it cannot merge this line with the previous one
             # when VS Code inserted no auto-indent.
-            previous_indent, previous_position = self.calculate_indentation(
-                previous_line
-            )
-            previous_content = previous_line[previous_position:].rstrip()
-            if previous_content.endswith((":", "{")):
-                previous_indent += self.tab_size
-
             self.press("home")
             self.press("home")
             self.hotkey("shift", "end")
