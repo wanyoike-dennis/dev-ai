@@ -10,7 +10,7 @@ _BOLD_OR_ITALIC = re.compile(
 _SPACED_UNDERSCORE_EMPHASIS = re.compile(
     r"(?<![A-Za-z0-9_])_([A-Za-z][A-Za-z0-9]*)[ \t]+_(?![A-Za-z0-9_])"
 )
-_BOLD_BEFORE_BLOCK = re.compile(r"(?<=\w)\*\*(?=\{)")
+_BOLD_BEFORE_BLOCK = re.compile(r"(?<=[\w ])\*\*(?=\{)")
 _BOLD_AFTER_TOKEN = re.compile(r"(?<=\w)\*\*(?=[.,;:!?)}\]])")
 _TRAILING_BOLD_BEFORE_CLOSER = re.compile(r"(?<![A-Za-z0-9_])\*\*(?=[)}\]])")
 
@@ -20,7 +20,7 @@ def _clean_code_segment(segment: str) -> str:
     while previous != segment:
         previous = segment
         segment = _BOLD_OR_ITALIC.sub(r"\2", segment)
-        segment = _SPACED_UNDERSCORE_EMPHASIS.sub(r"\1", segment)
+        segment = _SPACED_UNDERSCORE_EMPHASIS.sub(r"\1 ", segment)
         segment = _BOLD_BEFORE_BLOCK.sub("", segment)
         segment = _BOLD_AFTER_TOKEN.sub("", segment)
         segment = _TRAILING_BOLD_BEFORE_CLOSER.sub("", segment)
