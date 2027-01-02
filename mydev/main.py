@@ -677,7 +677,7 @@ def main():
                 print(f"\\nTarget file: {path}")
                 print(f"Action: {action.upper()}")
                 content = read_multiline(
-                    "Paste complete source code below (END alone finishes input)."
+                    "Enter complete source code below (END alone finishes input)."
                 )
                 if content is None:
                     continue
