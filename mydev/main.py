@@ -7,7 +7,7 @@ from mydev.computer import Computer
 from mydev.project import ProjectInspector
 from mydev.file_manager import FileManager
 from mydev.terminal import TerminalManager
-from mydev.streaming import normalize_escaped_newlines, strip_markdown_fences, unwrap_serialized_source
+from mydev.streaming import prepare_source_stream
 from mydev.live_save import save_streamed_editor_file
 
 
