@@ -115,29 +115,12 @@ class Computer:
         return indentation, position
 
     def set_line_indentation(self, line, line_index, previous_line):
-        indentation, content_position = self.calculate_indentation(line)
+        _, content_position = self.calculate_indentation(line)
 
-        if line_index > 0:
-            # Replace only the current blank line's auto-indent. Home twice
-            # reaches column zero; Shift+End selects the whitespace VS Code
-            # inserted on this new line. Delete removes that selection, but
-            # unlike Backspace it cannot merge this line with the previous one
-            # when VS Code inserted no auto-indent.
-            self.press("home")
-            self.press("home")
-            self.hotkey("shift", "end")
-            self.press("delete")
-
-        full_tabs = indentation // self.tab_size
-        remaining_spaces = indentation % self.tab_size
-
-        for _ in range(full_tabs):
-            self.press("tab")
-            self.pause(self.min_tab_delay, self.max_tab_delay)
-
-        for _ in range(remaining_spaces):
-            self.press("space")
-            self.pause(self.min_space_delay, self.max_space_delay)
+        # Auto-indentation is disabled in the editor. Type the source's
+        # indentation exactly as supplied, using the normal character delays.
+        for character in line[:content_position]:
+            self.type_character(character)
 
         return line[content_position:]
 
