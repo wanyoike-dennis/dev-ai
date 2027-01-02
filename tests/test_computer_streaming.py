@@ -64,9 +64,9 @@ class TestComputerStreaming(unittest.TestCase):
 
         self.assertEqual(
             [call.args[0] for call in self.computer.press.call_args_list],
-            ["backspace"] * 8 + ["tab"],
+            ["home", "home", "delete", "tab"],
         )
-        self.computer.hotkey.assert_not_called()
+        self.computer.hotkey.assert_called_once_with("shift", "end")
 
     def test_line_after_unindented_statement_preserves_newline(self):
         Computer.set_line_indentation(
@@ -76,8 +76,11 @@ class TestComputerStreaming(unittest.TestCase):
             "first_call()",
         )
 
-        self.assertEqual(self.computer.press.call_args_list, [])
-        self.computer.hotkey.assert_not_called()
+        self.assertEqual(
+            [call.args[0] for call in self.computer.press.call_args_list],
+            ["home", "home", "delete"],
+        )
+        self.computer.hotkey.assert_called_once_with("shift", "end")
 
     def test_blank_line_without_auto_indent_does_not_backspace(self):
         Computer.set_line_indentation(
@@ -87,8 +90,11 @@ class TestComputerStreaming(unittest.TestCase):
             "print('ready')",
         )
 
-        self.assertEqual(self.computer.press.call_args_list, [])
-        self.computer.hotkey.assert_not_called()
+        self.assertEqual(
+            [call.args[0] for call in self.computer.press.call_args_list],
+            ["home", "home", "delete"],
+        )
+        self.computer.hotkey.assert_called_once_with("shift", "end")
 
     def test_blank_line_after_block_opener_removes_only_auto_indent(self):
         Computer.set_line_indentation(
@@ -100,9 +106,9 @@ class TestComputerStreaming(unittest.TestCase):
 
         self.assertEqual(
             [call.args[0] for call in self.computer.press.call_args_list],
-            ["backspace"] * 4,
+            ["home", "home", "delete"],
         )
-        self.computer.hotkey.assert_not_called()
+        self.computer.hotkey.assert_called_once_with("shift", "end")
 
     def test_hotkey_blocks_clipboard_paste_shortcuts(self):
         paste_shortcuts = [
